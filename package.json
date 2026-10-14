@@ -1,0 +1,22 @@
+{
+  "name": "ying",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "《电影为什么叫电影：从黑龙江望奎皮影说起》纯代码短片的 POC。画面是 t 的纯函数，镜头表是唯一的数据源。",
+  "scripts": {
+    "dev": "node tools/serve.mjs",
+    "build": "node tools/build.mjs",
+    "frames": "node tools/frames.mjs",
+    "check": "node tools/check.mjs",
+    "board": "node tools/board.mjs",
+    "render": "node tools/render.mjs",
+    "font": "node tools/font.mjs"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "playwright": "^1.64.1",
+    "subset-font": "^2.9.0"
+  }
+}
