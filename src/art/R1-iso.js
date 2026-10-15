@@ -246,7 +246,8 @@ function pool(c, V, x, z, r, k, col = C.lamp) {
 }
 
 // 影棚：一间木板棚，正面绷着布（亮子）。灯在棚里，布从背后被照透。
-function booth(c, V, pal, K, t, fine) {
+// board === 'dark'：布换成一块不亮的黑板，不发光，只接住场院里的一点环境光（第八轮 B3 用）。
+function booth(c, V, pal, K, t, fine, board = null) {
   const { x, z, cw, ch, y0, deep } = BOOTH, x0 = x - cw / 2 - 8, x1 = x + cw / 2 + 8, top = y0 + ch + 14;
   c.lineWidth = Math.max(0.8, 1.2 * Math.min(2, V.z));
   // 棚身：两侧板、顶、后板（布那一面另画）
@@ -256,14 +257,29 @@ function booth(c, V, pal, K, t, fine) {
   box(c, V, [x0, top - 6, z - deep], [x1, top, z + 2], pal);
   // 布下面的挡板、布上面的楣板
   box(c, V, [x0, 0, z - 3], [x1, y0, z + 2], pal);
-  // 布面：白天是一块素布，夜里灯从背后照透（monolith 在布面平面里画）
+  // 布面：白天是一块素布，夜里灯从背后照透（monolith 在布面平面里画）；board='dark' 时不亮的黑板
   onPlane(c, V, CLOTH_O, [1, 0, 0], [0, -1, 0], () => {
-    c.fillStyle = mixHex(pal.face[0], C.cloth, 0.5); c.fillRect(0, 0, cw, ch);
-    if (K > 0) monolith(c, t, { rect: [0, 0, cw, ch], lamp: [cw / 2, ch * 0.42], k: K, rr: fine?.rr || 0, pitch: fine?.pitch || 4 });
+    if (board === 'dark') {
+      // 不亮的黑板：不发光，只接住场院里那点环境光。板面比夜略亮一档，一角到另一角有很淡的明暗。
+      const g = c.createLinearGradient(0, 0, cw * 0.85, ch);
+      g.addColorStop(0, mixHex(C.night, C.screen, 0.8));
+      g.addColorStop(0.46, mixHex(C.night, C.bone, 0.075));
+      g.addColorStop(1, mixHex(C.night, C.screen, 0.6));
+      c.fillStyle = g; c.fillRect(0, 0, cw, ch);
+      // 环境光在板面上滑过的一道很淡的斜光，两头都收进去
+      c.save(); c.globalCompositeOperation = 'lighter';
+      const s = c.createLinearGradient(0, ch, cw, 0);
+      s.addColorStop(0, rgba(C.lamp, 0)); s.addColorStop(0.4, rgba(C.lamp, 0.05));
+      s.addColorStop(0.6, rgba(C.lamp, 0.02)); s.addColorStop(1, rgba(C.lamp, 0));
+      c.fillStyle = s; c.fillRect(0, 0, cw, ch); c.restore();
+    } else {
+      c.fillStyle = mixHex(pal.face[0], C.cloth, 0.5); c.fillRect(0, 0, cw, ch);
+      if (K > 0) monolith(c, t, { rect: [0, 0, cw, ch], lamp: [cw / 2, ch * 0.42], k: K, rr: fine?.rr || 0, pitch: fine?.pitch || 4 });
+    }
     c.strokeStyle = pal.line; c.lineWidth = 1.2 / Math.max(1, V.z) * Math.min(2, V.z); c.strokeRect(0, 0, cw, ch);
   });
-  // 布外泄的光：棚顶上方、布前地面
-  if (K > 0 && !(fine && fine.rr > 0)) {
+  // 布外泄的光：棚顶上方、布前地面（不亮的黑板不泄光）
+  if (board !== 'dark' && K > 0 && !(fine && fine.rr > 0)) {
     const f = flame(t).k * K * (fine ? 1 - clamp(V.z / 21) : 1);
     pool(c, V, x, z + 70, 190, 0.85 * f);
     const p = V.P([x, y0 + ch / 2, z]);
@@ -289,9 +305,9 @@ function snowfall(c, t, col, a) {
 
 // ---------- 整张图 ----------
 // o.dusk：0 白天 → 1 夜；o.screenK：亮子的亮度；o.tau：段内秒（窗、观众用）；o.fine：推到布面时的织纹参数；
-// o.snow：雪的浓度；o.labels：地名的显示程度
+// o.snow：雪的浓度；o.labels：地名的显示程度；o.board='dark' 时影棚的布换成一块不亮的黑板。
 export function drawTown(c, ctx, cam, o = {}) {
-  const { dusk = 0, screenK = 0, tau = 0, fine = null, snow = 1, labels = 0 } = o;
+  const { dusk = 0, screenK = 0, tau = 0, fine = null, snow = 1, labels = 0, board = null } = o;
   const V = view(cam), pal = palette(dusk), Wd = world(), t = ctx.t;
   c.fillStyle = pal.ground; c.fillRect(0, 0, W, H);
   c.lineJoin = 'round'; c.lineCap = 'round'; c.strokeStyle = pal.line;
@@ -327,7 +343,7 @@ export function drawTown(c, ctx, cam, o = {}) {
     else if (k === 't') tree(c, V, it, pal);
     else if (k === 's') stack(c, V, it, pal);
     else if (k === 'w') { c.lineWidth = Math.max(0.6, 1.1 * Math.min(1.6, V.z)); box(c, V, it.box[0], it.box[1], pal); }
-    else if (k === 'b') booth(c, V, pal, screenK, t, fine);
+    else if (k === 'b') booth(c, V, pal, screenK, t, fine, board);
     else if (k === 'p') figure(c, V, it.x, it.z, it.seat, it.walk, pal, it.op);
   }
   // 窗光：一小团加在窗上，地上一小摊
