@@ -1,75 +1,171 @@
 // 序 · 抛签（A0–A3）
-// 武生手上的签抛起来、还没落地，硬切成一竖根文本光标（2001 的骨头接卫星），再回到亮子：影人从灯那边贴向布，然后出片名。
-// 前一段在亮子上（src/art/stage.js），切点上签的几何和光标第一帧的几何相同，由 tools/check.mjs 比数验收。
-import { lerp, ramp, win, EASE } from '../engine/time.js';
-import { C, W, H, CX, CY, rgba } from '../engine/tokens.js';
-import { text, label } from '../engine/paint.js';
-import { stage, rod, POSE_STAND, STAND, ROD_FOOT, dropArm } from '../art/stage.js';
-import { solve, rodAnchors } from '../puppet/wusheng.js';
+// 照 2001 的骨头接卫星：三根签把影人耍起来，猛一挑，影人脱签离开亮子，翻着往上飞。离布越远影子越大越虚，
+// 还没到最高点就硬切：同一个影人、同一个位置、同一个角度，成了液晶屏上一团发光的像素——布上它是影，屏上它是光。
+// 像素慢慢变细，影人在屏上转正、落回站位，屏的蓝黑退成被灯照透的布，三根签插回手里，出片名。
+// 切点两边的几何（位置、转角、放大）由 tools/check.mjs 比数验收；A2 末帧和 A3 首帧都是 stage() 的静止站姿。
+import { clamp, lerp, ramp, win, EASE } from '../engine/time.js';
+import { C, W, H, rgba } from '../engine/tokens.js';
+import { text, label, layer } from '../engine/paint.js';
+import { cloth, flame, optics } from '../engine/light.js';
+import { stage, rod, LAMP, STAND, ROD_FOOT, POSE_STAND, dropArm } from '../art/stage.js';
+import { solve, drawPuppet, rodAnchors } from '../puppet/wusheng.js';
 import { shotStarts, seqById } from '../plan.js';
 
 const SEQ = seqById('A'), T = shotStarts(SEQ);
 const tx = (shot, key) => SEQ.shots.find(s => s.id === shot).text[key];
+const dur = id => SEQ.shots.find(s => s.id === id).dur;
 
-const REL = T.A0 + 1.5;                                       // 锣响，签脱手
-const CUT = T.A1;                                             // 硬切
-export const CURSOR = { x: CX, y: CY, len: 560, w: 9 };       // 切点上签的样子 = 光标第一帧的样子
+const REL = 4.6;                                   // 一挑，影人脱签
+const CUT = T.A1;                                  // 硬切到液晶屏
+const CEN = 480 * STAND.s;                         // 影人身子中心到脚底（转的时候绕身子中心转）
+const POSE_UP = { ...POSE_STAND, armFrontU: 2.25, armFrontF: 0.3, handFront: 0.1, armBackU: -1.9, armBackF: -0.4, legFront: 0.3, legBack: -0.35 };
 
-// 签的中点、角度、长度。切点上正好竖直、居中、长 CURSOR.len
-function flyingRod(tau, start) {
-  const u = ramp(tau, REL, CUT, EASE.linear), e = EASE.lift(u);
-  const c0 = [(start.top[0] + start.foot[0]) / 2, (start.top[1] + start.foot[1]) / 2];
-  const a0 = Math.atan2(start.foot[1] - start.top[1], start.foot[0] - start.top[0]);
-  const a1 = -Math.PI / 2 - 2 * Math.PI;                      // 翻两圈，停在竖直
-  const L0 = Math.hypot(start.foot[0] - start.top[0], start.foot[1] - start.top[1]);
-  const arc = Math.sin(Math.PI * u) * 160;                    // 往左鼓出去一点，像被抛出来的
-  const cx = lerp(c0[0], CURSOR.x, e) - arc, cy = lerp(c0[1], CURSOR.y, e);
-  const a = lerp(a0, a1, EASE.settle(u)), L = lerp(L0, CURSOR.len, e);
-  return { top: [cx - Math.cos(a) * L / 2, cy - Math.sin(a) * L / 2], foot: [cx + Math.cos(a) * L / 2, cy + Math.sin(a) * L / 2], blur: Math.sin(Math.PI * u) };
+// ---------- 影人的轨迹：只由段内秒决定 ----------
+// 返回身子中心 (cx, cy)（台子坐标，未加镜头上摇）、转角、离布距离 d、姿态、镜头上摇 dy
+const V0 = 380, G = 150, SPIN = -4.1;              // 抛起的初速、重力、初始角速度（弧度/秒）
+function perform(tau) {
+  // 脱签之前：三根签把影人耍两下——前手扬起，收回，下蹲蓄力
+  const up = ramp(tau, 1.7, 2.5, EASE.settle) - ramp(tau, 3.0, 3.7, EASE.draw), crouch = ramp(tau, 3.7, 4.3, EASE.draw) - ramp(tau, 4.3, REL, EASE.enter);
+  const step = 60 * (ramp(tau, 1.6, 2.6, EASE.draw) - ramp(tau, 3.0, 4.0, EASE.draw));
+  const pose = { ...POSE_STAND, armFrontU: lerp(POSE_STAND.armFrontU, 1.7, up), armFrontF: lerp(POSE_STAND.armFrontF, 0.2, up), head: -0.08 * up, chest: 0.05 * crouch, legFront: 0.1 + 0.25 * crouch, legBack: -0.09 - 0.2 * crouch };
+  const fling = ramp(tau, REL - 0.25, REL, EASE.lift);
+  for (const k of Object.keys(POSE_UP)) pose[k] = lerp(pose[k], POSE_UP[k], fling);
+  return { cx: STAND.x - step, cy: STAND.y - CEN + 26 * crouch, rot: 0, d: 0, pose, dy: 0 };
+}
+function flight(tau) {
+  const t = tau - REL, p = perform(REL);
+  return {
+    cx: p.cx - 150 * t, cy: p.cy - V0 * t + 0.5 * G * t * t,
+    rot: SPIN * t + 0.42 * t * t, d: 0.3 * EASE.settle(clamp(t / (CUT - REL))),
+    pose: POSE_UP, dy: camDy(tau),
+  };
+}
+// 屏上：接着切点的位置和速度慢下来，像在失重里漂；A2 再转正、落回站位
+function onScreen(tau) {
+  const f = flight(CUT), u = tau - CUT;
+  const drift = 1 - Math.exp(-u * 0.9);                       // 速度指数衰减，位移收敛
+  const t0 = CUT - REL, vx = -150, vy = -V0 + G * t0, w = SPIN + 0.84 * t0, spin = 1 - Math.exp(-u * 1.8);
+  const free = { cx: f.cx + vx * drift / 0.9, cy: f.cy + vy * drift / 0.9, rot: f.rot + w * spin / 1.8, d: f.d, dy: f.dy, pose: POSE_UP };
+  const s = ramp(tau, T.A2, T.A2 + 3.0, EASE.draw);
+  const home = { cx: STAND.x, cy: STAND.y - CEN, rot: Math.round(free.rot / (2 * Math.PI)) * 2 * Math.PI, d: 0, dy: 0 };
+  const pose = {}; for (const k of Object.keys(POSE_STAND)) pose[k] = lerp(POSE_UP[k], POSE_STAND[k], s);
+  return { cx: lerp(free.cx, home.cx, s), cy: lerp(free.cy, home.cy, s), rot: lerp(free.rot, home.rot, s), d: lerp(free.d, 0, s), dy: lerp(free.dy, 0, s), pose };
+}
+// 镜头上摇：抛起后跟着影人往上看（跟上它八成的升高）。切到屏上之后停在切点那一格，A2 落回站位时归零
+function camDy(tau) { const t = Math.min(tau, CUT) - REL; return t <= 0 ? 0 : 0.8 * (V0 * t - 0.5 * G * t * t) * ramp(t, 0, 0.6, EASE.sine); }
+const rootOf = st => [st.cx - Math.sin(st.rot) * CEN, st.cy + Math.cos(st.rot) * CEN];
+
+// 一台不受 stage() 管的戏：影人可以转、可以离布，签单独给
+function freeStage(c, ctx, st, o) {
+  const { k = 1, alpha = 1, ribbon = 0 } = o, dy = st.dy, f = flame(ctx.t), L = { x: LAMP.x + f.dx, y: LAMP.y + f.dy + dy };
+  cloth(c, L.x, L.y, k * f.k, [0, 0, W, H], { spread: 1.15 });
+  const { m, w } = optics(1, st.d, LAMP.s), [rx, ry] = rootOf(st);
+  const M = solve({ x: rx, y: ry + dy, s: STAND.s, rot: st.rot, a: { ...st.pose, chest: (st.pose.chest || 0) + 0.012 * Math.sin(ctx.t * 0.9) } });
+  const g = ctx.P.begin(ctx.scale);
+  drawPuppet(g, M, { alpha, t: ctx.t, ribbon: ribbon + 0.15 * Math.sin(ctx.t * 1.3) });
+  ctx.P.project(c, { lx: L.x, ly: L.y, m, w, scale: ctx.scale, alpha: clamp(k * 1.2) });
+  return { M, m, L };
 }
 
-// A0 抛签：从片尾的那片黑里亮起来。第 0 帧留纯黑，片尾暗回到它，首尾可以无缝循环。
+// ---------- A0 耍签、一挑、影人飞起 ----------
 function drawA0(c, ctx, tau) {
   const fade = ramp(tau, 0, 1.4, EASE.sine);
   if (fade <= 0) { c.fillStyle = '#000'; c.fillRect(0, 0, W, H); return; }
-  const tr = tau - REL;
-  const aU = dropArm(POSE_STAND.armFrontU, tr), aF = dropArm(POSE_STAND.armFrontF, tr - 0.08, 1.2), aH = dropArm(POSE_STAND.handFront, tr - 0.12, 1.6);
-  const pose = tr > 0 ? { ...POSE_STAND, armFrontU: aU, armFrontF: aF, handFront: aH } : POSE_STAND;
-  const dy = 260 * EASE.draw(ramp(tau, REL + 0.3, CUT, EASE.linear));    // 镜头跟着签上摇
-  stage(c, ctx, { pose, dy, k: fade, alpha: fade,
-    rods: { neck: fade, handBack: fade, handFront: (tr > 0 ? 0 : 1) * fade },
-    ribbon: tr > 0 ? 0.4 * Math.exp(-tr) * Math.sin(tr * 7) : 0 });
-  if (tr > 0) {
-    const M0 = solve({ x: STAND.x, y: STAND.y, s: STAND.s, a: POSE_STAND }), A0 = rodAnchors(M0);
-    const start = { top: A0.handFront, foot: ROD_FOOT.handFront }, r = flyingRod(tau, start);
-    rod(c, r.top, r.foot, { alpha: fade, w0: lerp(5, CURSOR.w, r.blur * 0.5 + 0.5 * ramp(tau, CUT - 1, CUT)), w1: lerp(11, CURSOR.w, ramp(tau, REL, CUT)) });
+  const st = tau < REL ? perform(tau) : flight(tau), dy = camDy(tau), tr = tau - REL;
+  const { M, m, L } = freeStage(c, ctx, st, { k: fade, alpha: fade, ribbon: tr > 0 ? 0.5 * Math.sin(tr * 6) : 0 });
+  // 三根签：脱签前跟着手；一挑之后签往上一送、随即掉出画面
+  const A = rodAnchors(M), atRel = tau < REL ? null : rodAnchors(solve({ x: rootOf(perform(REL))[0], y: rootOf(perform(REL))[1], s: STAND.s, rot: 0, a: POSE_UP }));
+  for (const key of ['neck', 'handFront', 'handBack']) {
+    let top, foot = [ROD_FOOT[key][0], ROD_FOOT[key][1] + dy];
+    if (!atRel) top = [L.x + (A[key][0] - L.x) * m, L.y + (A[key][1] - L.y) * m];
+    else {
+      const lift = 90 * Math.sin(Math.PI * clamp(tr / 0.5)) * (tr < 0.5 ? 1 : 0), fall = tr > 0.25 ? 0.5 * 2600 * (tr - 0.25) ** 2 : 0;
+      top = [atRel[key][0], atRel[key][1] - lift + fall + dy]; foot = [foot[0], foot[1] - lift + fall];
+    }
+    rod(c, top, foot, { alpha: fade });
   }
-  ['y1', 'y2', 'y3'].forEach((k, i) => {
-    const t0 = REL + 0.8 + 1.25 * i, a = win(tau, t0, t0 + 1.15, 0.15);
-    const [year, ...rest] = tx('A0', k).split('　');
-    label(c, year, 150, 520, { size: 26, color: C.ink, alpha: a });
-    text(c, rest.join('　'), 150, 572, { size: 40, color: C.ink, alpha: a, tracking: 0.06 });
-  });
 }
 
-// A1 签变光标：硬切。签和光标是同一个几何，中间不放任何过渡。
-const blink = (t, t0) => ((t - t0) % 1.06) < 0.53;
-function drawA1(c, tau) {
-  c.fillStyle = C.screen; c.fillRect(0, 0, W, H);
-  if (blink(tau, 0)) { c.fillStyle = C.bone; c.fillRect(CURSOR.x - CURSOR.w / 2, CURSOR.y - CURSOR.len / 2, CURSOR.w, CURSOR.len); }
+// ---------- 液晶屏：同一个影人，画成发光的像素 ----------
+// 先把影人（按布上的放大）画进全幅离屏层，缩成 cols×rows 个像素，每个像素拆成红绿蓝三条子像素，放大回去，再压一层像素缝。
+let lcd = null;
+function lcdBufs(cols, rows) {
+  if (!lcd || lcd.cols < cols || lcd.rows < rows) lcd = { cols, rows, small: layer(cols, rows), sub: layer(cols * 3, rows) };
+  return lcd;
+}
+function lcdScreen(c, ctx, st, B, o = {}) {
+  const { alpha = 1, text: q = null } = o, s = ctx.scale, pw = Math.round(W * s), ph = Math.round(H * s);
+  const { m } = optics(1, st.d, LAMP.s), L = { x: LAMP.x, y: LAMP.y + st.dy }, [rx, ry] = rootOf(st);
+  // 1. 影人画进离屏层（透明底，影人的颜色就是发出来的光）
+  const g = ctx.scratch.c; g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, pw, ph);
+  g.setTransform(s * m, 0, 0, s * m, s * L.x * (1 - m), s * L.y * (1 - m));
+  drawPuppet(g, solve({ x: rx, y: ry + st.dy, s: STAND.s, rot: st.rot, a: st.pose }), { t: ctx.t, ribbon: 0.15 * Math.sin(ctx.t * 1.3) });
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = alpha;
+  c.fillStyle = C.screen; c.fillRect(0, 0, pw, ph);
+  const Bp = B * s;
+  if (B < 1.5) { c.drawImage(ctx.scratch.cv, 0, 0); c.restore(); return; }
+  const cols = Math.ceil(pw / Bp), rows = Math.ceil(ph / Bp), bufs = lcdBufs(cols, rows);
+  // 2. 缩成像素
+  const sm = bufs.small.c; sm.setTransform(1, 0, 0, 1, 0, 0); sm.clearRect(0, 0, bufs.cols, bufs.rows); sm.imageSmoothingEnabled = true; sm.imageSmoothingQuality = 'high';
+  sm.drawImage(ctx.scratch.cv, 0, 0, cols * Bp, rows * Bp, 0, 0, cols, rows);
+  const src = sm.getImageData(0, 0, cols, rows).data, sub = bufs.sub.c, img = sub.createImageData(cols * 3, rows), d = img.data;
+  // 3. 每个像素拆成三条子像素；不亮的地方也留一点背光，让整块屏的子像素纹理看得见
+  const base = [16, 18, 22];
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    const i = (y * cols + x) * 4, a = src[i + 3] / 255;
+    for (let ch = 0; ch < 3; ch++) {
+      const j = (y * cols * 3 + x * 3 + ch) * 4, v = Math.min(255, base[ch] + Math.pow(src[i + ch] / 255, 0.6) * 255 * a * 1.5);
+      d[j + ch] = v; d[j + 3] = 255;
+    }
+  }
+  sub.putImageData(img, 0, 0);
+  c.imageSmoothingEnabled = false; c.drawImage(bufs.sub.cv, 0, 0, cols * 3, rows, 0, 0, cols * Bp, rows * Bp); c.imageSmoothingEnabled = true;
+  // 4. 像素缝：横缝每行一条，竖缝每条子像素一条
+  c.fillStyle = rgba(C.screen, 0.9);
+  const gh = Math.max(1, Bp * 0.14), gv = Math.max(0.6, Bp * 0.07);
+  for (let y = 0; y < rows; y++) c.fillRect(0, y * Bp, pw, gh);
+  c.fillStyle = rgba(C.screen, 0.7);
+  for (let x = 0; x < cols * 3; x++) c.fillRect(x * Bp / 3, 0, gv, ph);
+  // 5. 一点光晕：小图平滑放大叠上去
+  c.globalCompositeOperation = 'lighter'; c.globalAlpha = alpha * 0.4; c.drawImage(bufs.small.cv, 0, 0, cols, rows, 0, 0, cols * Bp, rows * Bp);
+  c.restore();
+  if (q) {
+    text(c, q.str, q.x, q.y, { size: 64, color: C.bone, tracking: 0.08, p: q.p, alpha: alpha * q.a });
+    if (q.cursor) { c.fillStyle = rgba(C.bone, alpha * q.a); c.fillRect(q.cx, q.y - 58, 6, 70); }
+  }
 }
 
-// A2 影人贴上亮子：d 从 0.7 到 0，影子由大而虚缩成小而锐，贴上的一刻是梆子
+// ---------- A1 液晶屏：硬切，影人在屏上漂 ----------
+function drawA1(c, ctx, tau) {
+  const u = tau - CUT, B = lerp(13, 7, ramp(u, 0, dur('A1'), EASE.settle));
+  const str = tx('A1', 'q'), p = ramp(u, 1.1, 2.6, EASE.linear), blink = ((u - 2.6) % 1.0) < 0.5 || u < 2.6;
+  // 光标停在最后一个字后面（字距 0.08em，64px 文楷，按字数估宽即可，问号也算一个字）
+  const n = [...str].length, cx = 1120 + Math.ceil(p * n) * 64 * 1.08 + 6;
+  lcdScreen(c, ctx, onScreen(tau), B, { text: { str, x: 1120, y: 560, p, a: 1, cursor: blink, cx } });
+}
+
+// ---------- A2 屏退成布：像素变细，影人转正落回站位，蓝黑退成被灯照透的布，三根签插回手里 ----------
+const RODS_IN = 4.0;                               // 签插回手里（梆子）
 function drawA2(c, ctx, tau) {
-  const u = tau - T.A2, land = ramp(u, 0.6, 6.6, EASE.settle), appear = ramp(u, 0.15, 2.2, EASE.sine);
-  stage(c, ctx, { d: 0.7 * (1 - land), alpha: appear, rods: { neck: appear, handFront: appear, handBack: appear } });
+  const u = tau - T.A2, st = onScreen(tau), B = lerp(7, 1, ramp(u, 0.2, 2.8, EASE.draw));
+  const toCloth = ramp(u, 2.6, 4.0, EASE.sine), qa = 1 - ramp(u, 0, 0.6, EASE.sine);
+  if (toCloth < 1) lcdScreen(c, ctx, st, B, { text: qa > 0 ? { str: tx('A1', 'q'), x: 1120, y: 560, p: 1, a: qa, cursor: false } : null });
+  if (toCloth > 0) {
+    c.save(); c.globalAlpha = toCloth;
+    const ri = ramp(u, 3.0, RODS_IN, EASE.enter), off = 520 * (1 - ri);
+    const M = solve({ x: STAND.x, y: STAND.y, s: STAND.s, a: POSE_STAND }), A = rodAnchors(M), rods = {};
+    for (const k of ['neck', 'handFront', 'handBack']) rods[k] = ri >= 1 ? 1 : { top: [A[k][0], A[k][1] + off], foot: [ROD_FOOT[k][0], ROD_FOOT[k][1] + off], alpha: ri > 0 ? 1 : 0 };
+    stage(c, ctx, { rods });
+    c.restore();
+  }
 }
 
-// A3 片名：静止。末尾 1.2 秒把片名退掉，把空台交给下一段
+// ---------- A3 片名：静止。末尾 1.2 秒把片名退掉，把空台交给下一段 ----------
 function drawA3(c, ctx, tau) {
   const u = tau - T.A3;
   stage(c, ctx, { rods: { neck: 1, handFront: 1, handBack: 1 } });
-  const out = 1 - ramp(u, SEQ.shots.at(-1).dur - 1.4, SEQ.shots.at(-1).dur - 0.2, EASE.sine), X = 150;
+  const out = 1 - ramp(u, dur('A3') - 1.4, dur('A3') - 0.2, EASE.sine), X = 150;
   if (u < 0.3 || out <= 0) return;
   text(c, tx('A3', 'title'), X, 470, { size: 104, color: C.ink, tracking: 0.08, alpha: out, p: ramp(u, 0.3, 2.0, EASE.linear) });
   text(c, tx('A3', 'sub'), X + 4, 548, { size: 42, color: C.inkSoft, tracking: 0.14, alpha: out * ramp(u, 1.6, 2.8, EASE.sine) });
@@ -78,15 +174,13 @@ function drawA3(c, ctx, tau) {
 
 export function drawA(c, tau, ctx) {
   if (tau < T.A1) return drawA0(c, ctx, tau);
-  if (tau < T.A2) return drawA1(c, tau);
+  if (tau < T.A2) return drawA1(c, ctx, tau);
   if (tau < T.A3) return drawA2(c, ctx, tau);
   return drawA3(c, ctx, tau);
 }
 
-// 交接：签在切点前一帧的几何 = 光标第一帧的几何；titleAt 是「贴布→片名」这一处接缝的时刻
-export const handoff = {
-  rodAtCut: () => { const M0 = solve({ x: STAND.x, y: STAND.y, s: STAND.s, a: POSE_STAND }), A0 = rodAnchors(M0); return flyingRod(CUT - 1e-6, { top: A0.handFront, foot: ROD_FOOT.handFront }); },
-  cursor: CURSOR,
-  titleAt: T.A3,
-};
-void rgba;
+// 交接：切点前一瞬布上的影子与切点后第一帧屏上的像素，位置、转角、放大要一样（屏上不再上摇，所以把 dy 算进布上那一侧）
+// 切点两边影人在屏幕上的身子中心、转角、放大（布上那一侧含镜头上摇）
+const screenOf = st => { const m = optics(1, st.d, LAMP.s).m; return { p: [LAMP.x + (st.cx - LAMP.x) * m, LAMP.y + st.dy + (st.cy - LAMP.y) * m], rot: st.rot, m }; };
+export const handoff = { atCut: () => ({ a: screenOf(flight(CUT - 1e-6)), b: screenOf(onScreen(CUT)) }), titleAt: T.A3 };
+void win; void dropArm;

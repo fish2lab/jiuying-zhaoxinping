@@ -1,6 +1,6 @@
 // 验收脚本：不测覆盖率，只查这类片子真会出的几种错。
 //   1. 同一时刻：同一个 t 不管先画哪帧、缓存冷热，像素一模一样
-//   2. 交接：2001 式硬切那一刀，签的几何和光标的几何对得上（比数，不靠眼睛）
+//   2. 交接：2001 式硬切那一刀，布上飞起的影人和屏上像素的影人位置、转角、放大对得上（比数，不靠眼睛）
 //   3. 接缝：影人贴上亮子之后是静止的，片名那一镜的第一帧不能跳
 //   4. 起手：第 0 帧是纯黑（片尾那句「暗回片头的黑」要落回这个像素，B4 做完才能比）
 //   5. 字幕：镜头文件里引用的每一个字幕键，镜头表里都有
@@ -37,12 +37,10 @@ const bad = times.filter((t, i) => fwd[i] !== rev[i] || fwd[i] !== cold[i]);
 ok(!bad.length, `同一时刻：${times.length} 个时刻，顺序/倒序/冷启动像素一致${bad.length ? '；不一致：' + bad.join(', ') : ''}`);
 await B.close();
 
-// 2. 交接：签在切点前一瞬 vs 光标第一帧
-const h = await A.page.evaluate(async () => { const m = await import('/src/shots/A-open.js'); const r = m.handoff.rodAtCut(), c = m.handoff.cursor; return { r, c }; });
-const mid = [(h.r.top[0] + h.r.foot[0]) / 2, (h.r.top[1] + h.r.foot[1]) / 2], len = Math.hypot(h.r.foot[0] - h.r.top[0], h.r.foot[1] - h.r.top[1]);
-const ang = Math.abs(Math.atan2(h.r.foot[0] - h.r.top[0], h.r.foot[1] - h.r.top[1])) % Math.PI;
-const tilt = Math.min(ang, Math.PI - ang) * 180 / Math.PI;
-ok(Math.hypot(mid[0] - h.c.x, mid[1] - h.c.y) < 2 && Math.abs(len - h.c.len) < 2 && tilt < 0.5, `签→光标：中点差 ${Math.hypot(mid[0] - h.c.x, mid[1] - h.c.y).toFixed(2)} px，长度差 ${Math.abs(len - h.c.len).toFixed(2)} px，倾角 ${tilt.toFixed(2)}°`);
+// 2. 交接：影子在切点前一瞬 vs 屏上像素第一帧——身子中心、转角、放大
+const h = await A.page.evaluate(async () => { const m = await import('/src/shots/A-open.js'); return m.handoff.atCut(); });
+const dp = Math.hypot(h.a.p[0] - h.b.p[0], h.a.p[1] - h.b.p[1]), dr = Math.abs(h.a.rot - h.b.rot) * 180 / Math.PI, dm = Math.abs(h.a.m - h.b.m);
+ok(dp < 2 && dr < 0.5 && dm < 0.01, `布上的影→屏上的像素：中心差 ${dp.toFixed(2)} px，转角差 ${dr.toFixed(2)}°，放大差 ${dm.toFixed(3)}`);
 
 // 3. 接缝：影人贴上亮子之后是静止的，片名那一镜的第一帧不能跳。
 // 灯焰和呼吸每帧都在动，所以拿同一镜内相邻两帧的差当尺子，接缝不该比它大一截。
