@@ -1,13 +1,14 @@
 // 八 · 名字（B1–B3）
 //   B1 同一副结构：两条光学导轨在同一个轴测镜头里，四层沿导轨拉开。上面是亮子（灯、刻空的皮、透明颜料、布），下面是液晶屏（背光、液晶、彩色滤光片、玻璃）。
 //   B2 借走的词：一块亮着的方板，板面上依次浮出三个词，一个比一个短（西洋影戏 → 电光影戏 → 电影）。
-//   B3 熄着的屏：一间暗屋子，同一块板不亮，窗外的一点灯在板面上留一道反光。构图与 R1d 那块白碑一样。
-import { clamp, lerp, ramp, win, EASE, TAU } from '../engine/time.js';
+//   B3 熄着的屏：回到 R1d 那个轴测机位——黑夜的场院，影棚立在中间，只是棚正面那块布不亮了，同一块板成了黑的。
+import { clamp, lerp, ramp, win, EASE } from '../engine/time.js';
 import { C, W, H, CX, rgba, mixHex } from '../engine/tokens.js';
 import { view, axisPlane, poly3, line3 } from '../engine/space.js';
 import { box, lamp, ray, tag, caption, LINE } from '../art/bench.js';
 import { text, label, layer } from '../engine/paint.js';
-import { cloth, flame, lampGlow } from '../engine/light.js';
+import { cloth, flame } from '../engine/light.js';
+import { drawTown } from '../art/R1-iso.js';
 import { POSE_STAND } from '../art/stage.js';
 import { solve, drawPuppet } from '../puppet/wusheng.js';
 import { shotStarts, seqById } from '../plan.js';
@@ -149,9 +150,8 @@ function drawB1(c, tau, ctx) {
   if (out > 0) { c.fillStyle = rgba(C.night, out); c.fillRect(0, 0, W, H); }
 }
 
-// ---------- B2 借走的词 / B3 熄着的屏：同一块方板，立在画面中央 ----------
-// BOARD 与 R1d 那块白碑同一构图（R1d 由另一轮施工，主会话最后核对两边参数）。
-// 板面留出窗口，窗外是些不具名的小东西（雪、一盏亮着的窗、走动的人），一点不写实。
+// ---------- B2 借走的词：一块方板，立在暗屋中央 ----------
+// 屋里只剩这一块亮着的板：灯不画在画面上，光从板后面来。
 const BOARD = { x: 0, y: 0, w: 460, h: 560 };                     // x,y 相对画面中心；「方碑」偏方
 const boardTop = y => H / 2 + BOARD.y - BOARD.h / 2;
 function boardPath() { const p = new Path2D(); p.roundRect(CX + BOARD.x - BOARD.w / 2, H / 2 + BOARD.y - BOARD.h / 2, BOARD.w, BOARD.h, 10); return p; }
@@ -162,19 +162,6 @@ function darkRoom(c) {
   const g = c.createRadialGradient(CX, H / 2 - 40, 200, CX, H / 2, 900);
   g.addColorStop(0, 'rgba(24,19,14,.0)'); g.addColorStop(1, 'rgba(6,4,2,.75)');
   c.fillStyle = g; c.fillRect(0, 0, W, H);
-}
-// 窗：左上角一小块，外面漆黑夜。窗要真的在板面后面亮着，反光才立得住。
-function windowLight(c, t, on) {
-  if (on <= 0) return;
-  const wx = 232, wy = 176, ww = 168, wh = 132;
-  // 窗框
-  c.save(); c.globalAlpha = on;
-  c.strokeStyle = rgba('#3a2c1c', 0.9); c.lineWidth = 7; c.strokeRect(wx, wy, ww, wh);
-  const g = c.createLinearGradient(wx, wy, wx + ww, wy + wh);
-  g.addColorStop(0, '#050607'); g.addColorStop(1, '#0b0d10'); c.fillStyle = g; c.fillRect(wx, wy, ww, wh);
-  const f = flame(t, 11);                                                                      // 一点灯：远处窗里的一点琥珀
-  lampGlow(c, wx + 52, wy + 58 + f.dy * 0.4, 66, 0.9, { tight: 0.7, core: 0.2 });
-  c.restore();
 }
 
 // ---------- B2 借走的词 ----------
@@ -188,7 +175,12 @@ const WORDS = [
 function drawB2(c, tau, ctx) {
   const u = tau - T.B2;
   darkRoom(c);
-  windowLight(c, ctx.t, ramp(u, 0.2, 1.6, EASE.sine));
+  // 板子自己的光洒在墙上：窗删了之后，暗屋不塌成一片黑，靠的就是这一圈很淡的冷光。
+  const bx = CX + BOARD.x, by = H / 2 + BOARD.y;
+  c.save(); c.globalCompositeOperation = 'lighter';
+  const spill = c.createRadialGradient(bx, by + 10, 0, bx, by + 10, BOARD.h * 1.3);
+  spill.addColorStop(0, 'rgba(150,170,185,.13)'); spill.addColorStop(0.5, 'rgba(90,110,125,.05)'); spill.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = spill; c.fillRect(0, 0, W, H); c.restore();
   // 方板：一块亮着的屏。光从板后面来，边缘比中心暗一点，像一块真的背光板。
   const on = ramp(u, 0.6, 2.2, EASE.settle);
   c.save(); c.clip(boardPath());
@@ -217,35 +209,19 @@ function drawB2(c, tau, ctx) {
 }
 
 // ---------- B3 熄着的屏 ----------
-// 同一块板，灭着：不发光，只接住窗外那一点灯，面上留一道斜的反光。暗屋里板子要有分量，不能是一块纯黑。
+// 回到 R1d 那个轴测机位：黑夜的场院，影棚立在中间，场院、窗、雪、观众都照 R1d 那一刻摆好。
+// 机位抄自 R1 段内 21.5 秒那个关键帧（src/shots/R1-cloth.js 的 KEYS）：yaw π/4、pitch 0.6、z 2.6、at [720,30,160]。
+// 同一个机位、同一条地平线，棚正面那块布就落在画面同一个位置；这里把布换成一块不亮的黑板（screenK 0、board 'dark'）。
+const B3CAM = { yaw: Math.PI / 4, pitch: 0.6, z: 2.6, at: [720, 30, 160] };
+const B3_R1D_T = 21.5;                                            // R1d 里抄机位的那一刻，观众已坐定、窗都亮着
 function drawB3(c, tau, ctx) {
-  const u = tau - T.B3;
-  darkRoom(c);
-  windowLight(c, ctx.t, ramp(u, 0.4, 2.0, EASE.sine));
-  const P = boardPath();
-  c.save(); c.clip(P);
-  // 板面：比夜还暗，但留一点底，才看得出是一块板不是一片洞。
-  c.fillStyle = '#0b0c0e'; c.fillRect(CX - BOARD.w / 2, boardTop(0), BOARD.w, BOARD.h);
-  c.fillStyle = 'rgba(120,130,140,.035)'; c.fillRect(CX - BOARD.w / 2, boardTop(0), BOARD.w, BOARD.h);
-  const g = c.createLinearGradient(CX - BOARD.w / 2, boardTop(0), CX + BOARD.w / 2, boardTop(0) + BOARD.h);
-  g.addColorStop(0, 'rgba(10,11,13,0)'); g.addColorStop(0.42, 'rgba(24,26,30,0)'); g.addColorStop(0.56, 'rgba(30,33,38,.9)'); g.addColorStop(1, 'rgba(10,11,13,0)');
-  c.fillStyle = g; c.fillRect(CX - BOARD.w / 2, boardTop(0), BOARD.w, BOARD.h);
-  // 窗外那一点灯在板面上的反光：一道斜的、两头都收进去的软光。
-  const sm = ramp(u, 1.2, 3.4, EASE.settle);
-  c.save(); c.globalAlpha = sm;
-  c.translate(CX + BOARD.x - 36, H / 2 + BOARD.y - 36); c.rotate(-0.6); c.scale(1, 0.15);
-  const gg = c.createRadialGradient(0, 0, 0, 0, 0, 210);
-  gg.addColorStop(0, 'rgba(255,232,190,.85)'); gg.addColorStop(0.35, 'rgba(240,169,78,.5)'); gg.addColorStop(1, 'rgba(240,169,78,0)');
-  c.fillStyle = gg; c.beginPath(); c.arc(0, 0, 210, 0, TAU); c.fill(); c.restore();
-  c.restore();
-  // 边框：灭着的玻璃屏，边上一道很淡的反光。
-  c.save(); c.strokeStyle = '#232426'; c.lineWidth = 6; c.stroke(P);
-  c.strokeStyle = rgba(C.bone, 0.06); c.lineWidth = 1.4; c.stroke(P); c.restore();
-  // 窗外那点灯本身，落在画面左上；板上的反光是它的像。
-  const f = flame(ctx.t, 11);
-  lampGlow(c, 232 + 52, 176 + 58 + f.dy * 0.4, 42, 0.5 * ramp(u, 0.6, 2.2, EASE.sine), { tight: 0.72, core: 0.22 });
-  text(c, tx('B3', 'a'), CX, 958, { size: 34, color: C.bone, align: 'center', tracking: 0.04, alpha: win(tau, T.B3 + 1.0, T.B3 + 4.6, 0.4) });
-  text(c, tx('B3', 'b'), CX, 958, { size: 34, color: C.bone, align: 'center', tracking: 0.04, alpha: win(tau, T.B3 + 5.4, SEQ.shots[2].dur + T.B3 - 0.3, 0.4) });
+  drawTown(c, ctx, B3CAM, { dusk: 1, screenK: 0, tau: B3_R1D_T, snow: 1, labels: 0, board: 'dark' });
+  // 字幕压在暗场院上：先铺一层夜色的底，字才看得清。
+  const a = win(tau, T.B3 + 1.0, T.B3 + 4.6, 0.4), b = win(tau, T.B3 + 5.4, T.B3 + SEQ.shots[2].dur - 0.3, 0.4);
+  const sc = Math.max(a, b);
+  if (sc > 0) { const g = c.createLinearGradient(0, 872, 0, H); g.addColorStop(0, rgba(C.night, 0)); g.addColorStop(1, rgba(C.night, 0.8 * sc)); c.fillStyle = g; c.fillRect(0, 872, W, H - 872); }
+  text(c, tx('B3', 'a'), CX, 958, { size: 34, color: C.bone, align: 'center', tracking: 0.04, alpha: a });
+  text(c, tx('B3', 'b'), CX, 958, { size: 34, color: C.bone, align: 'center', tracking: 0.04, alpha: b });
 }
 
 export function drawB(c, tau, ctx) {
