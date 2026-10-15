@@ -1,25 +1,25 @@
 // 后台：从亮子背面斜上方看的立体场景（R3d、Z2 共用）。
-// 世界坐标约定见 src/engine/space.js：x 是光轴，灯在负 x，布在 x=0，观众在正 x。这里镜头在负 x 一侧，
-// 所以看到的是布的背面：前景是逆光里的艺人（近黑的剪影，边缘一圈琥珀），中景是布上发光的影人，
-// 灯在布后偏上，签从影人的着力点斜着伸到艺人手里。画具（导轨、亮子框、油灯）在 src/art/bench.js。
-import { clamp, lerp, ramp, EASE, TAU, hash } from '../engine/time.js';
-import { C, W, H, CX, rgba, mixHex } from '../engine/tokens.js';
-import { layer, addPoly, strokeOutline } from '../engine/paint.js';
+// 世界坐标约定见 src/engine/space.js：x 是光轴，布在 x=0，观众在正 x。镜头在负 x 一侧，看到的是布的背面：
+// 布上发光的影人在后，艺人在前。艺人画成侧身的剪影，贴在一块竖直的平面上（和影人同一种画法：
+// 一整块近黑的平面形，朝灯的一侧描一道暖边），胳膊按两节骨头算到手上，手攥着一把签，签伸到布上影人的着力点。
+import { clamp, lerp, TAU } from '../engine/time.js';
+import { C, W, H, rgba } from '../engine/tokens.js';
+import { layer, addPoly, strokeOutline, circle } from '../engine/paint.js';
 import { cloth as clothFill, flame, lampGlow } from '../engine/light.js';
-import { view, axisPlane, planePt, poly3, line3 } from '../engine/space.js';
-import { box, frame as frameAt, lamp as lampAt, LINE, LINE_SOFT } from './bench.js';
+import { view, onPlane, axisPlane, planePt, line3 } from '../engine/space.js';
+import { box, frame as frameAt, LINE } from './bench.js';
 import { solve, drawPuppet, rodAnchors } from '../puppet/wusheng.js';
 import { POSE_STAND } from './stage.js';
 
-// 场景：布（x=0 的一块平面）、灯、地面。影人贴着布，艺人站在布的背面一侧。
+// 场景：布（x=0 的一块平面）、吊在布后上方的灯、地面。影人贴着布，艺人站在布的背面一侧。
 export const SC = {
-  cloth: { left: -340, top: 660, w: 680, h: 500 },
-  lamp: [-560, 700, -60],
+  cloth: { left: -340, top: 800, w: 680, h: 500 },
+  lamp: [-300, 880, 0],
   K: 1.3,                                       // 布贴图每世界单位几个像素
-  fig: { x: -30, u: 330, feet: 420, s: 0.3 },   // 影人：离布 x、平面上的位置（u 从布左缘算）与身高
+  fig: { x: -6, u: 340, feet: 440, s: 0.3 },   // 影人：离布 x、平面上的位置（u 从布左缘算）与身高
 };
-export const CAM = { yaw: Math.PI - 0.54, pitch: 0.33, z: 0.85, at: [-120, 390, 40], sy: 540 };
-export const VIEW = () => view(CAM);
+export const CAM = { yaw: Math.PI - 0.80, pitch: 0.20, z: 1.25, at: [-170, 500, -90] };
+export const VIEW = (cam = CAM) => view(cam);
 export const at = (x, u, v) => planePt(x, SC.cloth.left, SC.cloth.top, u, v);
 // 灯在布面上的垂足（平面坐标）
 const UL = SC.lamp[2] - SC.cloth.left, VL = SC.cloth.top - SC.lamp[1];
@@ -64,114 +64,128 @@ function clothTex(pose, o = {}) {
   return { tex: A.cl.cv, M };
 }
 
-// ---------- 艺人：逆光里的剪影 ----------
-// o.hands 是两只手的世界坐标（签的下端就落在那里）；身子按身高画，胳膊从肩到手。
-export function performer(c, V, o) {
-  const { at: foot, h = 350, hands = [], alpha = 1, lean = 0, seed = 1, sing = 0 } = o;
-  if (alpha <= 0.01) return;
-  const s = V.z, p = V.P(foot), sc = s;                      // 世界单位 → 屏幕像素
-  const up = (dx, dy) => [p[0] + dx * sc, p[1] + dy * sc];    // 局部坐标：x 向右，y 向上
-  const hip = 152, sh = 290, headY = 322;
-  const limb = (pts, w0, w1) => addPoly(new Path2D(), strokeOutline(pts, u => lerp(w0, w1, u) * sc));
-  const body = new Path2D();
-  // 腿：两条，微微分开
-  body.addPath(limb([up(-26, -hip), up(-30, -4)], 34, 26));
-  body.addPath(limb([up(26, -hip), up(30, -4)], 34, 26));
-  // 躯干与肩
-  body.addPath(limb([up(0, -hip - 6), up(0, -sh)], 62, 52));
-  body.addPath(limb([up(-22, -sh + 4), up(22, -sh + 4)], 34, 34));
-  // 头（唱歌的时候轻轻点）
-  const hd = headY + 5 * Math.sin(sing * 6) * sing;
-  const hp = up(0, -hd), headP = new Path2D(); headP.arc(hp[0], hp[1], 25 * sc, 0, TAU); body.addPath(headP);
-  // 胳膊：肩 → 肘 → 手，手落在 o.hands 给的位置
-  const shoulders = [[-24, -sh + 6], [24, -sh + 6]];
-  hands.forEach((hw, i) => {
-    const q = V.P(hw), a0 = shoulders[i % 2], S = up(a0[0], a0[1]);
-    const ex = lerp(S[0], q[0], 0.5) + (i ? 26 : -26) * sc * 0.6, ey = lerp(S[1], q[1], 0.5) + 16 * sc;
-    body.addPath(limb([[S[0], S[1]], [ex, ey], q], 26, 18));
-  });
-  c.save(); c.globalAlpha = alpha;
-  // 逆光：先一团很弱的光晕（光从布那边漏过来），再压上近黑的剪影，最后描一圈琥珀的边
-  const gg = c.createRadialGradient(p[0], p[1] - 150 * sc, 20, p[0], p[1] - 150 * sc, 300 * sc);
-  gg.addColorStop(0, rgba(C.lamp, 0.10 * alpha)); gg.addColorStop(1, rgba(C.lamp, 0));
-  c.fillStyle = gg; c.fillRect(p[0] - 320 * sc, p[1] - 480 * sc, 640 * sc, 520 * sc);
-  c.fillStyle = mixHex(C.night, C.night2, 0.35); c.fill(body);
-  c.lineJoin = 'round'; c.lineCap = 'round';
-  c.strokeStyle = rgba(C.lamp, 0.30 * alpha); c.lineWidth = 2.2; c.stroke(body);
-  c.strokeStyle = rgba(C.lampHot, 0.16 * alpha); c.lineWidth = 1; c.stroke(body);
-  c.restore();
-  return { head: up(0, -headY), hands: hands.map(hw => V.P(hw)) };
+// ---------- 艺人：侧身剪影 ----------
+// 局部坐标：原点在脚下，X 朝脸的方向，Y 朝上（世界单位）。画到平面上时 canvas 的 y 朝下，所以 Y 取负。
+const v2 = (x, y) => [x, y], add = (a, b) => [a[0] + b[0], a[1] + b[1]], sc2 = (a, k) => [a[0] * k, a[1] * k];
+const dir = th => [Math.sin(th), Math.cos(th)];            // th=0 朝上，正值朝前倾
+const flipY = pts => pts.map(p => [p[0], -p[1]]);
+function ik(S, T, l1, l2) {                                  // 两节骨头，肘弯在下方；够不着就伸直
+  const dx = T[0] - S[0], dy = T[1] - S[1], d = Math.min(Math.hypot(dx, dy), (l1 + l2) * 0.995), b = Math.atan2(dy, dx);
+  const a = Math.acos(clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1));
+  const E1 = add(S, [l1 * Math.cos(b + a), l1 * Math.sin(b + a)]), E2 = add(S, [l1 * Math.cos(b - a), l1 * Math.sin(b - a)]);
+  const E = E1[1] < E2[1] ? E1 : E2, Wr = add(S, [d * Math.cos(b), d * Math.sin(b)]);
+  return { E, W: Wr };
 }
-
-// 一只手：攥着几根签。x, y 是屏幕坐标，s 是尺寸，flip 翻手背，open 0..1 张开程度
-export function hand(c, o) {
-  const { x, y, s = 130, rot = 0, flip = 1, alpha = 1, open = 0, t = 0, seed = 0, fill = null } = o;
-  if (alpha <= 0.01) return;
-  c.save(); c.globalAlpha = alpha; c.translate(x, y); c.rotate(rot); c.scale(flip * s, s);
-  const palm = new Path2D(); palm.roundRect(-0.50, -0.56, 1.00, 1.22, 0.30);
-  const fingers = [];
+const thick = (pts, w0, w1) => strokeOutline(flipY(pts), u => lerp(w0, w1, u));
+// 攥着签的拳（局部坐标，腕在原点，沿 +X 朝手指方向）：手背一道弧，四个指节在下面排成一列凸起，拇指压在上面
+function fist(path, Wp, ang, s, curl) {
+  const co = Math.cos(ang), si = Math.sin(ang), P = (x, y) => [Wp[0] + co * x * s - si * y * s, -(Wp[1] + si * x * s + co * y * s)];
+  // 手掌：一块圆角的楔形
+  path.push([P(-0.1, 0.32), P(0.55, 0.42), P(0.95, 0.30), P(1.05, 0.0), P(0.95, -0.35), P(0.2, -0.42), P(-0.1, -0.30)]);
+  // 四个指节：在拳的前下方排成一列小圆，凸起之间就是指缝
   for (let i = 0; i < 4; i++) {
-    const cu = (0.055 * Math.sin(t * 2.0 + i * 1.4 + seed)) - open * 0.5 * (i / 3);
-    const P = new Path2D(); P.roundRect(-0.46 + i * 0.238, -0.66 - cu * 0.4, 0.20, 0.70 + cu, 0.10);
-    fingers.push(P);
+    const cu = curl * Math.sin(i * 1.3 + 0.4) * 0.06, cx = 0.98 - i * 0.24 + cu, cy = -0.42 - 0.05 * Math.sin(i * 0.9);
+    const p = P(cx, cy); path.push(circle(p[0], p[1], 0.15 * s, 14));
   }
-  const thumb = new Path2D(); thumb.roundRect(0.24, -0.54, 0.28, 0.66, 0.15);
-  const all = new Path2D(); all.addPath(palm); for (const P of fingers) all.addPath(P); all.addPath(thumb);
-  c.fillStyle = fill || mixHex(C.night, C.night2, 0.35); c.fill(all);
-  c.lineJoin = 'round';
-  c.strokeStyle = rgba(C.lamp, 0.42); c.lineWidth = 0.028; c.stroke(palm); c.stroke(thumb); for (const P of fingers) c.stroke(P);
-  c.restore();
+  // 拇指：从掌根斜着搭到指节上面
+  path.push(strokeOutline([P(0.15, 0.30), P(0.65, 0.38), P(1.08, 0.14)], u => lerp(0.24, 0.18, u) * s));
 }
 
-// 一根签：从影人的着力点（世界）到手（世界）。近黑的竹签，逆光下一道亮边。
+// o：foot 世界点；fwd 脸朝的世界方向（单位向量，水平）；h 身高；lean 上身前倾；stoop 低头；
+// hands 两只手的世界目标；curl 指头的动；stride 走路的步子（-1..1）；lamp 灯的世界点（决定暖边在哪一侧）
+export function performer(c, V, o) {
+  const { foot, fwd = [1, 0, 0], h = 560, lean = 0.14, stoop = 0.1, hands = [], curl = [0, 0], stride = 0, nod = 0, alpha = 1, lamp = SC.lamp } = o;
+  const toLocal = p => [(p[0] - foot[0]) * fwd[0] + (p[2] - foot[2]) * fwd[2], p[1]];
+  const toWorld = q => [foot[0] + fwd[0] * q[0], q[1], foot[2] + fwd[2] * q[0]];
+  const hip = v2(0.02 * h, 0.52 * h), S = add(hip, sc2(dir(lean), 0.30 * h)), neck = add(S, sc2(dir(lean + 0.25), 0.055 * h));
+  const hd = add(neck, sc2(dir(lean * 0.5 + stoop + nod), 0.075 * h));
+  const body = [], arms = [], fists = [];
+  // 腿：一前一后，走路时交替
+  const st = 0.11 * h * stride;
+  for (const [ax, kx] of [[-0.03 * h + st, 0.0], [0.08 * h - st, 0.03 * h]]) {
+    const A = v2(ax, 0.05 * h), K = v2(lerp(hip[0], ax, 0.5) + kx, 0.27 * h);
+    body.push(thick([v2(hip[0], hip[1] + 0.02 * h), K, A], 0.12 * h, 0.065 * h));
+    body.push(flipY([v2(ax - 0.05 * h, 0), v2(ax + 0.12 * h, 0), v2(ax + 0.11 * h, 0.025 * h), v2(ax + 0.03 * h, 0.06 * h), v2(ax - 0.04 * h, 0.065 * h)]));
+  }
+  // 躯干：背后一条直线、胸前一道弧（侧影的胸和肚子）
+  const L = dir(lean), N = [L[1], -L[0]];                    // N 指向身后
+  const T = u => add(hip, sc2(L, u * 0.31 * h));
+  body.push(flipY([
+    add(T(0), sc2(N, 0.085 * h)), add(T(0.5), sc2(N, 0.075 * h)), add(T(0.92), sc2(N, 0.07 * h)), add(T(1.0), sc2(N, 0.03 * h)),
+    add(T(1.0), sc2(N, -0.05 * h)), add(T(0.78), sc2(N, -0.085 * h)), add(T(0.45), sc2(N, -0.075 * h)), add(T(0.1), sc2(N, -0.07 * h)), add(T(-0.06), sc2(N, -0.04 * h)),
+  ]));
+  body.push(thick([S, neck], 0.06 * h, 0.05 * h));
+  // 头：后脑一团、脸前额头到下巴一条斜线、鼻尖一点
+  const hf = sc2(dir(Math.PI / 2 + lean * 0.5 + stoop + nod), 1), hu = sc2(dir(lean * 0.5 + stoop + nod), 1);
+  const HP = (f, u) => add(hd, add(sc2(hf, f * h), sc2(hu, u * h)));
+  body.push(flipY(circle(hd[0], hd[1], 0.058 * h, 28)));
+  body.push(flipY([HP(0.0, 0.056), HP(0.05, 0.046), HP(0.064, 0.02), HP(0.066, 0.006), HP(0.094, -0.014), HP(0.068, -0.024), HP(0.07, -0.034), HP(0.062, -0.044), HP(0.064, -0.054), HP(0.045, -0.07), HP(0.0, -0.066)]));
+  // 胳膊与手
+  const out = [];
+  hands.forEach((hw, i) => {
+    const Sj = add(S, sc2(N, i ? 0.01 * h : -0.012 * h)), tgt = toLocal(hw);
+    const { E, W: Wr } = ik(Sj, tgt, 0.19 * h, 0.18 * h);
+    arms.push(thick([Sj, E], 0.075 * h, 0.06 * h)); arms.push(thick([E, Wr], 0.058 * h, 0.045 * h));
+    const ang = Math.atan2(Wr[1] - E[1], Wr[0] - E[0]);
+    fist(fists, Wr, ang, 0.075 * h, curl[i] || 0);
+    out.push(toWorld([Wr[0] + Math.cos(ang) * 0.04 * h, Wr[1] + Math.sin(ang) * 0.04 * h]));
+  });
+  // 暖边：同一块剪影先用灯色画一遍，往灯那边挪一点，再压上近黑的那一块，露出来的就是朝灯那一侧的边
+  const Lp = toLocal(lamp), ctr = add(hip, sc2(L, 0.25 * h)), lv = [Lp[0] - ctr[0], -(Lp[1] - ctr[1])], ll = Math.hypot(lv[0], lv[1]) || 1;
+  const rim = sc2(lv, 0.009 * h / ll);
+  // 每一块单独填（几块叠在一起时绕向不同，并成一条路径会互相抠掉）
+  const fillAll = (polys, col, dx, dy) => { c.fillStyle = col; c.save(); c.translate(dx, dy); for (const q of polys) c.fill(addPoly(new Path2D(), q)); c.restore(); };
+  const paint = (P, rimA) => {
+    if (rimA > 0) { fillAll(P, rgba(C.lamp, rimA * alpha), rim[0], rim[1]); }
+    fillAll(P, rgba(C.night, alpha), 0, 0);
+  };
+  const draw = (fn) => onPlane(c, V, foot, [fwd[0], 0, fwd[2]], [0, -1, 0], fn);
+  draw(() => { paint(body.concat(arms), 0.6); });
+  return { hands: out, drawHands: () => draw(() => { paint(fists, 0.75); paint(arms, 0); }) };
+}
+
+// 一根签：从影人的着力点（世界）到手（世界），再从手后面露出一小截。近黑的竹签，逆光下一道亮边。
 export function rod3(c, V, from, to, o = {}) {
-  const { alpha = 1, w0 = 5, w1 = 9 } = o;
+  const { alpha = 1, w0 = 2.4, w1 = 4.2, tail = 0.12 } = o;
   if (alpha <= 0.01) return;
-  const a = V.P(from), b = V.P(to), s = V.z;
-  const pts = [a, [lerp(a[0], b[0], 0.5), lerp(a[1], b[1], 0.5)], b];
-  c.save(); c.globalAlpha = alpha; c.globalCompositeOperation = 'source-over';
-  c.fillStyle = mixHex(C.hide, C.night, 0.55);
-  c.fill(addPoly(new Path2D(), strokeOutline(pts, u => lerp(w0, w1, u) * s)));
+  const a = V.P(from), b0 = V.P(to), b = [b0[0] + (b0[0] - a[0]) * tail, b0[1] + (b0[1] - a[1]) * tail], s = V.z;
+  c.save(); c.globalAlpha = alpha;
+  c.fillStyle = rgba(C.night, 0.92);
+  c.fill(addPoly(new Path2D(), strokeOutline([a, [lerp(a[0], b[0], 0.5), lerp(a[1], b[1], 0.5)], b], u => lerp(w0, w1, u) * s)));
   c.globalCompositeOperation = 'lighter';
   const g = c.createLinearGradient(a[0], a[1], b[0], b[1]);
-  g.addColorStop(0, rgba(C.lamp, 0)); g.addColorStop(0.55, rgba(C.lamp, 0.14 * alpha)); g.addColorStop(1, rgba(C.lampHot, 0.30 * alpha));
-  c.strokeStyle = g; c.lineWidth = 2.2 * s; c.lineCap = 'round';
-  c.beginPath(); c.moveTo(lerp(a[0], b[0], 0.3), lerp(a[1], b[1], 0.3)); c.lineTo(b[0], b[1]); c.stroke();
+  g.addColorStop(0, rgba(C.lamp, 0.05)); g.addColorStop(0.6, rgba(C.lamp, 0.22)); g.addColorStop(1, rgba(C.lampHot, 0.3));
+  c.strokeStyle = g; c.lineWidth = 1.1 * s; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(a[0], a[1] - 1); c.lineTo(b[0], b[1] - 1); c.stroke();
   c.restore();
+}
+
+// 吊灯：一根吊绳、一只灯碗、火苗
+function hangLamp(c, V, t, k, L3) {
+  const [x, y, z] = L3;
+  c.strokeStyle = LINE(0.7); c.lineWidth = 1; line3(c, V, [x, y - 20, z], [x, 1600, z]); c.stroke();
+  box(c, V, [x - 30, y - 30, z - 30], [x + 30, y - 12, z + 30], 1);
+  const p = V.P([x, y, z]), f = flame(t);
+  if (k > 0) {
+    lampGlow(c, p[0], p[1], 1100 * V.z, 0.16 * k * f.k);                       // 灯照着屋里，背景是一片暖的暗
+    lampGlow(c, p[0] + f.dx * 0.5, p[1] + f.dy * 0.5, 190 * V.z, 0.85 * k * f.k, { tight: 0.5, core: 0.07 });
+    lampGlow(c, p[0], p[1], 40 * V.z, k * f.k, { tight: 0.9, core: 0.3 });
+  }
 }
 
 // ---------- 场景 ----------
-// o.pose：影人的姿态；o.k：灯的亮度；o.people：艺人 [{at, hands, h, sing, alpha}]；o.rods：签的落点（世界坐标数组）
+// 先画布和灯，返回 V、影人矩阵和签的着力点（世界），镜头文件再画艺人、签、手。
 export function backstage(c, ctx, o = {}) {
-  const { pose = POSE_STAND, k = 1, alpha = 1, d = 0, s = SC.fig.s, blurK = 1, people = [], rods = [], floor = true } = o;
-  const V = VIEW(), t = ctx.t, f = flame(t), L3 = [SC.lamp[0], SC.lamp[1] + f.dy, SC.lamp[2] + f.dx];
+  const { pose = POSE_STAND, k = 1, cam = CAM } = o;
+  const V = VIEW(cam), t = ctx.t, f = flame(t), L3 = [SC.lamp[0], SC.lamp[1] + f.dy, SC.lamp[2] + f.dx];
   c.fillStyle = C.night; c.fillRect(0, 0, W, H);
-  if (floor) {
-    box(c, V, [-900, -30, -520], [140, 0, 520], alpha, 1.1);
-    c.save(); c.globalAlpha = alpha;
-    c.strokeStyle = LINE(0.7); c.lineWidth = 1.2; line3(c, V, [-860, 0, 0], [100, 0, 0]); c.stroke();
-    c.restore();
-  }
-  // 灯（布后偏上）与它在地面上的光斑
-  lampAt(c, V, t, k, alpha, L3);
-  c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = alpha * 0.5;
-  const lp = V.P([SC.lamp[0], 2, SC.lamp[2]]);
-  const lg = c.createRadialGradient(lp[0], lp[1], 0, lp[0], lp[1], 260 * V.z);
-  lg.addColorStop(0, rgba(C.lampDeep, 0.16)); lg.addColorStop(1, rgba(C.lampDeep, 0));
-  c.fillStyle = lg;
-  c.fillRect(lp[0] - 260 * V.z, lp[1] - 90 * V.z, 520 * V.z, 180 * V.z); c.restore();
-  // 布：贴图贴在 x=0 的平面上，外面套一圈木框
-  const { tex, M } = clothTex(pose, { k, d, s, blurK, alpha: 1 });
-  frameAt(c, V, alpha, SC.cloth);
-  axisPlane(c, V, 0, SC.cloth.left, SC.cloth.top, () => { c.globalAlpha = alpha; c.drawImage(tex, 0, 0, SC.cloth.w, SC.cloth.h); });
-  // 艺人与签
-  const A = rodAnchors(M);
-  people.forEach(p => performer(c, V, { ...p, alpha: (p.alpha ?? 1) * alpha }));
-  const feet = rods.length ? rods : people.map(p => p.hands[0]);
-  ['neck', 'handFront', 'handBack'].forEach((key, i) => {
-    const to = feet[i % feet.length]; if (!to) return;
-    rod3(c, V, at(SC.fig.x, A[key][0], A[key][1]), to, { alpha });
-  });
-  return { V, M, anchors: A, at, lampPos: L3 };
+  box(c, V, [-1100, -30, -900], [160, 0, 700], 1, 1.1);
+  const { tex, M } = clothTex(pose, { k, s: SC.fig.s });
+  frameAt(c, V, 1, SC.cloth);
+  axisPlane(c, V, 0, SC.cloth.left, SC.cloth.top, () => c.drawImage(tex, 0, 0, SC.cloth.w, SC.cloth.h));
+  hangLamp(c, V, t, k, L3);
+  const A = rodAnchors(M), anchors = {};
+  for (const key of ['neck', 'handFront', 'handBack']) anchors[key] = at(SC.fig.x, A[key][0], A[key][1]);
+  return { V, M, anchors, lamp: L3 };
 }
-void ramp; void EASE; void clamp; void TAU; void hash; void CX; void H; void rgba; void poly3; void LINE_SOFT;
+void TAU;

@@ -4,13 +4,14 @@
 //   Z3 片名：回到片头那个机位，片名落在静处，暗回片头第 0 帧那一片黑（末帧 = 第 0 帧）。
 // 段内时间基准：const SEQ = seqById('Z'), T = shotStarts(SEQ)；子镜用 tau - T.<镜号> 换算。
 // 待机的小动作（灯焰、呼吸）按 ctx.t 走，段内接缝不跳。
-import { clamp, lerp, ramp, EASE, fbm1, mixPt } from '../engine/time.js';
+import { clamp, lerp, ramp, win, EASE, fbm1 } from '../engine/time.js';
 import { C, W, H, CX, rgba } from '../engine/tokens.js';
 import { text } from '../engine/paint.js';
 import { cloth, flame, optics, lampGlow } from '../engine/light.js';
 import { stage, rod, POSE_STAND, STAND, LAMP } from '../art/stage.js';
 import { solve, drawPuppet, rodAnchors } from '../puppet/wusheng.js';
-import { backstage, hand } from '../art/backstage.js';
+import { backstage, performer, rod3 } from '../art/backstage.js';
+import { caption } from '../art/bench.js';
 import { seqById, shotStarts } from '../plan.js';
 
 const SEQ = seqById('Z'), T = shotStarts(SEQ);
@@ -32,35 +33,39 @@ function drawZ1(c, ctx, tau) {
 }
 
 // ---------- Z2 交到下一双手里 ----------
-// ---------- Z2 交到下一双手里 ----------
-// 同一个后台场景（src/art/backstage.js）：老手在布后操着影人，一双新从右边走进来，三根签从老手手里
-// 走到新手手里；接过来的那一刻，布上的影人动了一下。不喊口号，只拍这一下。
-const ELDER = { at: [-400, 0, -230], hands: [[-340, 250, -140], [-360, 210, -250]] };
-const REST = [[-300, 130, -120], [-330, 110, -220]];                     // 交完签，老手收回去的地方
-const NEW0 = { at: [-470, 0, 520], hands: [[-410, 230, 470], [-430, 190, 570]] };   // 新手：还在画外
-const NEW1 = { at: [-430, 0, 30], hands: [[-370, 240, 30], [-390, 200, 130]] };     // 新手：走到布后站定
+// 同一个后台场景（src/art/backstage.js）。老艺人侧身站在布后，正操着影人；年轻的一位从右边走进来，
+// 两人面对面，三根签从老手里递到新手里；接过来以后新手指头一动，布上的影人动了一下。不喊口号，只拍这一下。
+const Z2_CAM = { yaw: Math.PI - 0.80, pitch: 0.20, z: 1.28, at: [-220, 500, -240] };
+const PX = -250;                                                         // 两人站的那块竖直平面
+const OLD = { foot: [PX, 0, -30], fwd: [0, 0, -1] };                     // 老艺人：脸朝右（朝新人）
+const YOUNG0 = [PX, 0, -1150], YOUNG1 = [PX, 0, -480];                     // 新人：从画外走到老人对面
 const mix3 = (a, b, u) => a.map((v, i) => lerp(v, b[i], u));
 function drawZ2(c, ctx, tau) {
-  const u = tau - T.Z2, t = ctx.t;
-  const walk = ramp(u, 0.8, 5.4, EASE.draw), give = ramp(u, 4.6, 7.6, EASE.settle), back = ramp(u, 7.8, 10.6, EASE.settle);
-  // 影人：接过来的那一刻动一下（前手抬、头偏、再落回）
-  const g = ramp(u, 9.4, 10.5, EASE.settle) * (1 - ramp(u, 11.4, 12.9, EASE.sine));
+  const u = tau - T.Z2, t = ctx.t, dur = SEQ.shots[1].dur;
+  const walk = ramp(u, 0.6, 5.0, EASE.draw), reach = ramp(u, 4.2, 5.6, EASE.draw);
+  const give = ramp(u, 5.6, 7.6, EASE.draw), back = ramp(u, 7.4, 9.2, EASE.settle);
+  const flick = ramp(u, 9.6, 10.4, EASE.settle) * (1 - ramp(u, 11.2, 12.6, EASE.sine));   // 新手指头一动
   const pose = { ...POSE_STAND,
-    armFrontU: POSE_STAND.armFrontU + 0.54 * g, armFrontF: POSE_STAND.armFrontF - 0.36 * g,
-    handFront: POSE_STAND.handFront + 0.22 * g, head: POSE_STAND.head - 0.22 * g };
-  const hands = ELDER.hands.map((h, i) => mix3(h, REST[i], back));
-  const fresh = { at: mix3(NEW0.at, NEW1.at, walk), hands: NEW0.hands.map((h, i) => mix3(h, NEW1.hands[i], walk)) };
-  const feet = [0, 1].map(i => mix3(hands[i], fresh.hands[i], give));
+    armFrontU: POSE_STAND.armFrontU + 0.54 * flick, armFrontF: POSE_STAND.armFrontF - 0.36 * flick,
+    handFront: POSE_STAND.handFront + 0.22 * flick, head: POSE_STAND.head - 0.22 * flick };
   const k = ramp(u, 0, 1.0, EASE.sine);
-  const { V } = backstage(c, ctx, { pose, k, rods: feet, people: [
-    { at: ELDER.at, hands, h: 330, sing: 0, seed: 1 },
-    { at: fresh.at, hands: fresh.hands, h: 315, sing: 0, seed: 4.2 },
-  ] });
-  // 手：老手先攥着，交出去以后张开；新手一路张开，接住以后攥上
-  hands.forEach((hw, i) => { const p = V.P(hw); hand(c, { x: p[0], y: p[1], s: 44 * V.z, rot: 0.26 - 0.5 * i, flip: 1, t, seed: 1 + i, open: give }); });
-  fresh.hands.forEach((hw, i) => { const p = V.P(hw); hand(c, { x: p[0], y: p[1], s: 42 * V.z, rot: 0.3 - 0.5 * i, flip: -1, t, seed: 3 + i, open: 1 - give }); });
-  text(c, tx('Z2', 'a'), CX, 998, { size: 36, color: C.bone, align: 'center', tracking: 0.04, alpha: ramp(u, 1.0, 2.2, EASE.sine) });
-  text(c, tx('Z2', 'b'), CX, 1046, { size: 30, color: rgba(C.bone, 0.82), align: 'center', tracking: 0.04, alpha: ramp(u, 6.4, 7.8, EASE.sine) });
+  const { V, anchors: A, lamp } = backstage(c, ctx, { pose, k, cam: Z2_CAM });
+  // 交接点：两人之间
+  const MEET = [[PX, 420, -240], [PX, 370, -260]];
+  const OPER = [[PX, 410, -170], [PX, 360, -180]], REST = [[PX, 300, -100], [PX, 260, -110]];
+  const oldHands = [0, 1].map(i => mix3(mix3(OPER[i], MEET[i], reach), REST[i], back));
+  const yf = mix3(YOUNG0, YOUNG1, walk), side = [[PX, 290, yf[2] + 40], [PX, 270, yf[2] + 60]];
+  const NEWH = [[PX, 425, -260], [PX, 372, -280]];
+  const newHands = [0, 1].map(i => { const h = mix3(side[i], NEWH[i], reach); return [h[0], h[1] + (i ? 30 : 12) * flick, h[2]]; });
+  const step = walk > 0 && walk < 1 ? Math.sin(u * 5.2) * Math.sin(Math.PI * walk) : 0;
+  const Po = performer(c, V, { ...OLD, h: 545, lean: 0.24, stoop: 0.22, hands: oldHands, curl: [0, 0], lamp });
+  const Py = performer(c, V, { foot: yf, fwd: [0, 0, 1], h: 575, lean: 0.08, stoop: 0.04, hands: newHands, curl: [flick, flick], stride: step * 0.8, lamp });
+  // 三根签：先在老人手里，交接时签尾从老手走到新手
+  const grips = [0, 1].map(i => mix3(Po.hands[i], Py.hands[i], give));
+  rod3(c, V, A.neck, grips[0]); rod3(c, V, A.handFront, grips[1]); rod3(c, V, A.handBack, grips[1]);
+  Po.drawHands(); Py.drawHands();
+  caption(c, tx('Z2', 'a'), win(u, 0.8, 5.6, 0.4));
+  caption(c, tx('Z2', 'b'), win(u, 6.2, dur - 0.2, 0.4));
 }
 
 // ---------- Z3 片名 ----------
