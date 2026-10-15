@@ -1,7 +1,7 @@
-// 影人：樊梨花（披甲女将）。第六轮「三请樊梨花」用，R4a 灯下唱影卷的那一个人也用她。
+// 影人：樊梨花（披甲女将）。第六轮「三请樊梨花」用。
 //
 // 与 wusheng.js 同一套画法：部件表（每块皮的轮廓、关节、颜色、镂空）+ 关节角 → 每块皮的矩阵 → 画进透过率层。
-// 不改 wusheng.js，这里自带一份部件表。区别：女将——红甲、绿战裙、凤翅帅盔、翎子，前手能举马鞭。
+// 不改 wusheng.js，这里自带一份部件表。区别：女将——红靠、尖角下甲、绿战裙、凤冠、两根长雉尾翎、耳挂，前手攥马鞭。
 // 比例照东北影「大刀阔斧」的方向，脚底 y = 0，向上为负，面朝左（-x 是前）。
 import { TAU, lerp } from '../engine/time.js';
 import { C, rgba } from '../engine/tokens.js';
@@ -36,14 +36,20 @@ export const PARTS = {
       { color: C.black, poly: S([[-46, -716], [-18, -740], [16, -740], [42, -716], [48, -682], [26, -668], [10, -690], [-12, -672], [-32, -690], [-50, -678]]), carve: [['dots', { seed: 64, size: 6, margin: 4 }]] },   // 云肩
       { color: C.black, poly: [[-44, -548], [42, -548], [42, -518], [-44, -518]] },                        // 腰带
       { color: C.yellow, poly: circle(0, -532, 13, 18) },                                                  // 带扣
+      { color: C.yellow, poly: circle(-4, -628, 24, 28), carve: [['dots', { seed: 67, size: 5, margin: 4 }]] },   // 护心镜
     ] },
-  skirt: { parent: 'chest', pivot: [0, -520], color: C.green, order: 6, carve: [['wave', { seed: 62, size: 15, margin: 8 }]],
-    poly: S([[-48, -524], [42, -524], [54, -440], [64, -330], [76, -232], [20, -216], [-34, -222], [-84, -234], [-68, -330], [-56, -440]]),
-    extra: [{ color: C.red, poly: S([[-84, -234], [-34, -222], [20, -216], [76, -232], [72, -266], [18, -252], [-34, -258], [-80, -268]], 6), carve: [['dots', { seed: 65, size: 6, margin: 4 }]] }] },   // 甲片下摆
-  head: { parent: 'chest', pivot: [-2, -744], color: C.black, order: 9, carve: [['dots', { seed: 63, size: 7, margin: 6 }]],
-    // 凤翅帅盔：前檐压额，两翅往后上挑，盔顶一颗红缨
-    poly: S([[-40, -848], [-36, -882], [-20, -908], [0, -920], [22, -916], [36, -902], [64, -934], [58, -906], [84, -896], [46, -874], [42, -840], [40, -800], [26, -778], [10, -788], [8, -826], [8, -848]]),
-    extra: [{ color: C.yellow, poly: S([[-42, -852], [44, -864], [46, -846], [-42, -836]], 4) }, { color: C.red, poly: circle(0, -914, 18, 20) }] },
+  // 靠的下甲：鱼鳞刻的红甲叶，前后两片尖角垂到膝上，下面露出绿战裙。两块皮拼在一起不重叠（叠起来染色相乘会发黑）
+  skirt: { parent: 'chest', pivot: [0, -520], color: C.green, order: 6, carve: [['wave', { seed: 62, size: 13, margin: 7 }]],
+    poly: [[-62, -372], [-40, -312], [-16, -366], [0, -394], [14, -366], [36, -312], [60, -372], [64, -330], [76, -232], [20, -216], [-34, -222], [-84, -234], [-68, -330]] },
+  armor: { parent: 'chest', pivot: [0, -520], color: C.red, order: 7, carve: [['scale', { seed: 68, size: 9, margin: 5 }]],
+    poly: [[-48, -524], [42, -524], [54, -440], [60, -372], [36, -312], [14, -366], [0, -394], [-16, -366], [-40, -312], [-62, -372], [-56, -440]] },
+  head: { parent: 'chest', pivot: [-2, -744], color: C.black, order: 9, carve: [['dots', { seed: 63, size: 6, margin: 6 }]],
+    // 凤冠：前额一圈额子，冠顶三朵挑起的凤头，脑后压住发髻
+    poly: S([[-44, -850], [-48, -872], [-64, -896], [-48, -896], [-46, -926], [-30, -910], [-20, -948], [-6, -914], [12, -930], [26, -906], [42, -890], [50, -862], [46, -830], [36, -800], [24, -782], [10, -788], [8, -826], [8, -848]], 3),
+    extra: [
+      { color: C.yellow, poly: S([[-46, -858], [-20, -868], [10, -872], [46, -870], [48, -852], [10, -852], [-20, -848], [-46, -840]], 4), carve: [['dots', { seed: 66, size: 4, margin: 3 }]] },   // 额子
+      { color: C.red, poly: S([[-38, -904], [-22, -930], [-8, -906], [10, -918], [24, -900], [8, -884], [-24, -884]], 4) },                                                                       // 冠顶的红绒
+    ] },
   armFrontU: { parent: 'chest', pivot: [-42, -706], color: C.red, order: 10, carve: [['dots', { seed: 75, size: 6, margin: 5 }]] },
   armFrontF: { parent: 'armFrontU', pivot: [-50, -602], color: C.red, order: 11, carve: [['dots', { seed: 76, size: 6, margin: 5 }]] },
   handFront: { parent: 'armFrontF', pivot: [-54, -490], color: C.hide, order: 12 },
@@ -72,13 +78,17 @@ PARTS.armFrontF.poly = S(limb([-50, -610], [-54, -494], 28, 50), 5);
 PARTS.armFrontF.extra = [{ color: C.green, poly: S(limb([-48, -548], [-54, -498], 42, 52), 4) }];
 PARTS.handFront.poly = hand([-54, -490], -1);
 
-// 翎子：两根雉翎往脑后上挑，黑的杆、红的梢（帽翅已经挑起来了，翎子再往上出一截）
+// 雉尾翎：两根长翎从冠顶起，先往上挑，再往脑后弯下去（女将的翎子比武生的长）。头部空间，-x 是前
 export const PLUME = [
-  { pts: [[30, -912], [64, -1000], [98, -1080], [126, -1150]], w: [13, 5] },
-  { pts: [[34, -908], [78, -978], [122, -1044], [158, -1100]], w: [11, 4] },
+  { pts: [[14, -926], [6, -1010], [28, -1108], [92, -1176], [184, -1196], [272, -1160], [338, -1092], [374, -1010]], w: [11, 3] },
+  { pts: [[26, -910], [30, -992], [66, -1078], [136, -1130], [222, -1136], [294, -1092], [338, -1030]], w: [10, 3] },
 ];
-// 马鞭：一根短杆，梢上一条皮鞭。画在前手空间，从手心斜着往前上方甩出去
-export const WHIP = { shaft: [[-54, -490], [-140, -570], [-238, -636]], lash: [[-238, -636], [-330, -690], [-420, -712]] };
+// 冠两侧垂下的珠串（耳挂）
+const EARPIECE = [[44, -846], [50, -810], [52, -772]];
+// 马鞭：一根短杆，杆上缀几簇穗子。画在前手空间：手垂着时杆朝下，举手亮相时杆朝上
+export const WHIP = { shaft: [[-58, -468], [-62, -360], [-68, -246]], tassels: [0.32, 0.5, 0.68, 0.86, 1] };
+// 三根签在影人身上的着力点：颈下一根，两只手各一根
+export const RODS_FAN = { neck: ['chest', [2, -738]], handFront: ['handFront', [-58, -466]], handBack: ['handBack', [52, -466]] };
 
 const ORDER = Object.entries(PARTS).sort((a, b) => a[1].order - b[1].order).map(([k]) => k);
 const depth = k => (PARTS[k].parent ? 1 + depth(PARTS[k].parent) : 0);
@@ -100,21 +110,20 @@ export function solveFan(pose) {
   return M;
 }
 export const anchorFan = (M, part, p) => apply(M[part], p);
+export const rodsFan = M => Object.fromEntries(Object.entries(RODS_FAN).map(([k, [part, p]]) => [k, apply(M[part], p)]));
 
 // 举鞭亮相：前手举到头前上方，后手在腰侧，前腿迈出去
 export const POSE_FAN = { chest: 0, head: 0, armFrontU: 2.15, armFrontF: 0.34, handFront: 0.12, armBackU: -0.30, armBackF: -0.34, handBack: 0, legFront: 0.14, legBack: -0.12, skirt: 0, plume: 0 };
-// 站着唱（R4a 那个唱影卷的人）：两手在身前，头微低
-export const POSE_SING = { chest: 0, head: 0.12, armFrontU: 0.62, armFrontF: 0.5, handFront: 0.2, armBackU: -0.34, armBackF: -0.2, handBack: 0, legFront: 0.08, legBack: -0.08, skirt: 0, plume: 0 };
 
 // 画进透过率层 g（白底，multiply）。与 wusheng.drawPuppet 同法，只换了部件表
 export function drawFan(g, M, o = {}) {
-  const { alpha = 1, t = 0, plume = 0, whip = 1 } = o;
+  const { alpha = 1, t = 0, plume = 0, whip = 1, swing = 0 } = o;
   if (alpha <= 0) return;
   g.save(); g.globalCompositeOperation = 'multiply'; g.globalAlpha = alpha; g.lineJoin = 'round'; g.lineCap = 'round';
   for (const k of ORDER) {
     const p = PARTS[k], m = M[k];
-    if (k === 'plume') { drawPlume(g, m, plume, t); continue; }
-    if (k === 'whip') { if (whip > 0) drawWhip(g, m, whip); continue; }
+    if (k === 'plume') { drawPlume(g, m, plume, t, swing); continue; }
+    if (k === 'whip') { if (whip > 0) drawWhip(g, m, whip, swing); continue; }
     g.save(); g.transform(...m);
     const body = addPoly(new Path2D(), p.poly); for (const h of p.holes) addPoly(body, h);
     g.fillStyle = p.color; g.fill(body, 'evenodd');
@@ -139,25 +148,42 @@ function drawFace(g) {
   g.fillStyle = C.black; g.beginPath(); g.arc(-20, -800, 3.4, 0, TAU); g.fill();
   g.fillStyle = C.red; g.beginPath(); g.ellipse(LIP[0], LIP[1], 4.2, 2.6, -0.2, 0, TAU); g.fill();
 }
-function drawPlume(g, m, k, t) {
+// 一根翎：按弧长切成小段，皮色段和黑段相间，就是雉翎上的一道道横斑
+function drawPlume(g, m, k, t, sw) {
   if (k <= 0) return;
   g.save(); g.transform(...m);
   g.globalAlpha *= k; g.globalCompositeOperation = 'multiply'; g.lineCap = 'round';
   for (const [i, f] of PLUME.entries()) {
-    const sway = 14 * Math.sin(t * 1.6 + i * 1.7);       // 翎子跟着全片时间摆
-    const pts = f.pts.map((p, j) => [p[0] + sway * (j / (f.pts.length - 1)) ** 2, p[1]]);
-    g.fillStyle = C.black; g.fill(addPoly(new Path2D(), strokeOutline(pts, u => lerp(f.w[0], f.w[1], u))));
-    g.fillStyle = C.red; g.fill(addPoly(new Path2D(), strokeOutline(pts.slice(-2), u => lerp(f.w[1] * 1.6, f.w[1] * 0.7, u))));
+    const sway = 18 * Math.sin(t * 1.5 + i * 1.7) + sw * (i ? 70 : 90);     // 翎梢跟着全片时间颤，甩鞭时往后甩
+    const raw = f.pts.map((p, j) => { const q = (j / (f.pts.length - 1)) ** 2; return [p[0] + sway * q * 0.4, p[1] + sway * q]; });
+    const pts = spline(raw, 6, false), n = pts.length, band = 4;
+    for (let a = 0; a < n - 1; a += band) {
+      const seg = pts.slice(a, Math.min(n, a + band + 1)), u0 = a / (n - 1), u1 = Math.min(1, (a + band) / (n - 1));
+      g.fillStyle = (a / band) % 2 ? C.black : C.hide;
+      g.fill(addPoly(new Path2D(), strokeOutline(seg, u => lerp(f.w[0], f.w[1], lerp(u0, u1, u)) * (1 + 0.5 * Math.sin(Math.PI * lerp(u0, u1, u))))));
+    }
   }
+  // 耳挂：一串小珠
+  g.fillStyle = C.red;
+  spline(EARPIECE, 9, false).forEach(([x, y]) => { g.beginPath(); g.arc(x, y, 4.2, 0, TAU); g.fill(); });
+  g.fillStyle = C.yellow; g.beginPath(); g.arc(52, -766, 8, 0, TAU); g.fill();
   g.restore();
 }
-function drawWhip(g, m, k) {
+// 马鞭：红杆，杆上一簇簇穗子往后飘（sw 是挥动的快慢，穗子甩得越开）
+function drawWhip(g, m, k, sw) {
   g.save(); g.transform(...m); g.globalAlpha *= k; g.globalCompositeOperation = 'multiply'; g.lineCap = 'round';
-  // 杆是漆红的（影人身上才有的颜色，马鞭是手里的道具），梢上一条黑皮鞭
-  g.fillStyle = C.black; g.fill(addPoly(new Path2D(), strokeOutline(WHIP.lash, u => lerp(8, 3, u))));
-  g.fillStyle = C.red; g.fill(addPoly(new Path2D(), strokeOutline(WHIP.shaft, u => lerp(15, 11, u))));
-  g.fillStyle = C.yellow; g.beginPath(); g.arc(WHIP.shaft[0][0], WHIP.shaft[0][1], 11, 0, TAU); g.fill();   // 握柄
-  g.strokeStyle = rgba(C.black, 0.8); g.lineWidth = 2.2; g.stroke(addPoly(new Path2D(), strokeOutline(WHIP.shaft, u => lerp(15, 11, u)), false));
+  const sh = WHIP.shaft, outline = strokeOutline(sh, u => lerp(13, 8, u));
+  g.fillStyle = C.red; g.fill(addPoly(new Path2D(), outline));
+  g.strokeStyle = rgba(C.black, 0.8); g.lineWidth = 2; g.stroke(addPoly(new Path2D(), outline));
+  const a = sh[0], b = sh[2], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
+  for (const [i, u] of WHIP.tassels.entries()) {
+    const x = lerp(a[0], b[0], u), y = lerp(a[1], b[1], u), len = 46 + 10 * (i % 2), bend = 0.5 + sw * 0.9;
+    // 穗子往杆的背后（影人身后那一侧）飘，挥得越快飘得越开
+    const nx = uy, ny = -ux, tip = [x - ux * len * 0.45 + nx * len * bend, y - uy * len * 0.45 + ny * len * bend];
+    const pts = [[x, y], [lerp(x, tip[0], 0.5) - ux * 8, lerp(y, tip[1], 0.5) - uy * 8], tip];
+    g.fillStyle = i % 2 ? C.yellow : C.green; g.fill(addPoly(new Path2D(), strokeOutline(pts, v => lerp(7, 14, v))));
+    g.fillStyle = C.black; g.beginPath(); g.arc(x, y, 5, 0, TAU); g.fill();
+  }
   g.restore();
 }
 void dot;

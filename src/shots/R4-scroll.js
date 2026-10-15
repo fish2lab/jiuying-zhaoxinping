@@ -1,147 +1,187 @@
 // 六 · 卷（R4a–R4d）。没有录音的年代，一出戏靠一份谱重演。
 //
-// R4a 影卷与剧目：一页手抄影卷竖排，字密；灯下一个人照着一行一行唱；右边浮出望奎常演的几本戏名。
+// R4a 影卷与剧目：灯下一页手抄影卷的特写，竖行自右向左；一根手指的剪影顺着一行往下点（正在唱的那一句）；左边暗处浮出几本戏名。
 // R4b 两合水：两条旋律线从左右流来，一条平一条花，在中间并成一条（示意，不是记谱）。
-// R4c 三请樊梨花：全片唯一热闹的一段。樊梨花披甲出场，马鞭一扬，身后旗子翻成一片，锣鼓全上。
-// R4d 谱：影卷的一页和一段代码并排，两种竖行。
+// R4c 三请樊梨花：全片唯一热闹的一段。樊梨花披甲出场，马鞭一扬，身后的皮旗翻成一片，锣鼓全上。
+// R4d 谱：影卷的一页和一段代码并排，同样大小，两种竖行。
 //
 // 影人是新角色（src/puppet/r4-fan.js，披甲女将），复用 wusheng 的画法与投影，不改它。
-// 待机的小动作（灯焰、翎子、旗面翻动）按全片时间 ctx.t 走，段与段相接不跳。
-import { clamp, lerp, ramp, win, EASE, rng } from '../engine/time.js';
-import { C, W, H, CX, rgba } from '../engine/tokens.js';
-import { text, label, layer, strokeOutline, addPoly } from '../engine/paint.js';
-import { cloth, flame, lampGlow, optics } from '../engine/light.js';
-import { LAMP } from '../art/stage.js';
-import { solveFan, drawFan, anchorFan, POSE_FAN, POSE_SING } from '../puppet/r4-fan.js';
+// 待机的小动作（灯焰、翎子、旗子摆动）按全片时间 ctx.t 走，段与段相接不跳。
+import { clamp, lerp, ramp, win, keys, EASE, rng, noise1, hash } from '../engine/time.js';
+import { C, W, H, CX, rgba, mixHex } from '../engine/tokens.js';
+import { text, label, measure, addPoly, strokeOutline, spline, circle } from '../engine/paint.js';
+import { cloth, flame, optics, lampGlow } from '../engine/light.js';
+import { LAMP, rod, project } from '../art/stage.js';
+import { caption } from '../art/bench.js';
+import { fill } from '../puppet/carve.js';
+import { solveFan, drawFan, rodsFan, POSE_FAN } from '../puppet/r4-fan.js';
 import { shotStarts, seqById } from '../plan.js';
 
 const SEQ = seqById('R4'), T = shotStarts(SEQ);
 const tx = (shot, key) => SEQ.shots.find(s => s.id === shot).text[key];
 const DUR = id => SEQ.shots.find(s => s.id === id).dur;
+const PLAY = '三请樊梨花';   // 卷首那一行写的戏名（取自镜头表）
 
-// 影卷的纸：暖白，边缘略旧。页内竖排的「字」是几笔短画，密处连成一片，远看就是一片手写小字。
-const PAPER = { w: 700, h: 820 };
-const PAD = 34, ROW = 32, COLG = 52;
-// 十几种「字」的骨架，每笔是单元格里的一块 [x, y, w, h]（0..1）。抽样拼页，不做成同一个字。
-const STROKES = [
-  [[.08, .06, .84, .1], [.42, .06, .1, .72], [.5, .4, .16, .14]],
-  [[.06, .48, .88, .1]],
-  [[.26, .08, .1, .62], [.58, .18, .1, .62]],
-  [[.08, .18, .84, .09], [.16, .45, .68, .09], [.08, .72, .84, .09]],
-  [[.16, .14, .68, .09], [.16, .72, .68, .09], [.16, .14, .09, .67], [.75, .14, .09, .67]],
-  [[.06, .42, .88, .09], [.44, .1, .1, .74]],
-  [[.38, .06, .2, .13], [.18, .34, .64, .08], [.46, .44, .09, .46]],
-  [[.28, .18, .18, .16], [.54, .4, .18, .16], [.34, .66, .18, .16]],
-  [[.26, .12, .1, .32], [.26, .52, .1, .32], [.5, .12, .1, .74]],
-  [[.22, .26, .09, .5], [.46, .12, .09, .64], [.7, .26, .09, .5], [.18, .68, .62, .09]],
-  [[.1, .06, .8, .09], [.1, .06, .09, .5], [.5, .28, .12, .12]],
-  [[.16, .1, .68, .1], [.16, .1, .1, .78], [.5, .5, .3, .1]],
+// ---------- 影卷的一页 ----------
+// 竖行自右向左。最右一行是戏名（文楷，看得清）；其余是小字手抄的质感：每个字由横、竖、点、撇、捺几笔拼成，
+// 分左右、上下、独体三种结构，墨色随蘸一次墨写几个字慢慢变淡，行略有歪斜。页面坐标，原点在纸的左上角。
+const CELL = 27, PITCH = 31, COLW = 42, MARG = 56, TITLE_W = 90;
+const page = (cols, rows) => ({ cols, rows, PW: MARG * 2 + TITLE_W + cols * COLW, PH: MARG * 2 + rows * PITCH });
+const colX = (P, ci, r = 0) => P.PW - MARG - TITLE_W - (ci + 0.5) * COLW + 3.2 * noise1(r * 0.33 + ci * 7.1, 5) + r * 0.25;
+const rowY = r => MARG + (r + 0.5) * PITCH;
+const titleX = P => P.PW - MARG - TITLE_W / 2;
+
+// 笔画（单元格坐标 -0.5..0.5）。返回 [点列, 宽度函数]
+const WU = 0.12;
+const heng = (x0, x1, y) => [[[x0, y + 0.012], [(x0 + x1) / 2, y - 0.004], [x1, y - 0.018]], u => WU * (0.62 + 0.6 * Math.exp(-u * 12) + 0.7 * Math.exp(-(1 - u) * 10))];
+const shu = (x, y0, y1, needle) => [[[x, y0], [x + 0.008, (y0 + y1) / 2], [x, y1]], u => WU * (0.8 + 0.55 * Math.exp(-u * 12)) * (needle ? 1 - 0.85 * u * u : 1 + 0.35 * Math.exp(-(1 - u) * 10))];
+const pie = (x0, y0, x1, y1) => [[[x0, y0], [x0 - (x0 - x1) * 0.18, lerp(y0, y1, 0.5)], [x1, y1]], u => WU * (1.15 - 0.95 * u)];
+const na = (x0, y0, x1, y1) => [[[x0, y0], [lerp(x0, x1, 0.5), lerp(y0, y1, 0.55) + 0.02], [x1, y1], [x1 + 0.09, y1 + 0.015]], u => WU * (0.4 + 1.15 * Math.sin(Math.PI * Math.min(1, u * 1.1)))];
+const dian = (x, y, k = 1) => [[[x - 0.02 * k, y - 0.035 * k], [x + 0.01 * k, y], [x + 0.035 * k, y + 0.035 * k]], u => WU * (0.7 + 0.9 * Math.sin(Math.PI * u))];
+// 部件：在框 [x0, y0, x1, y1] 里摆几笔
+const COMP = [
+  (b, R) => { const n = 2 + (R() < 0.5), out = []; for (let i = 0; i < n; i++) out.push(heng(b[0] + 0.04, b[2] - 0.04 - (i === 0) * 0.05, lerp(b[1] + 0.06, b[3] - 0.06, i / (n - 1)))); out.push(shu((b[0] + b[2]) / 2, b[1], b[3], R() < 0.4)); return out; },   // 王、干
+  b => [shu(b[0] + 0.03, b[1] + 0.04, b[3] - 0.02), heng(b[0] + 0.03, b[2] - 0.03, b[1] + 0.04), shu(b[2] - 0.03, b[1] + 0.04, b[3] - 0.02), heng(b[0] + 0.05, b[2] - 0.05, b[3] - 0.04)],   // 口
+  b => [shu(b[0] + 0.03, b[1] + 0.02, b[3]), heng(b[0] + 0.03, b[2] - 0.03, b[1] + 0.02), shu(b[2] - 0.03, b[1] + 0.02, b[3]), heng(b[0] + 0.05, b[2] - 0.05, (b[1] + b[3]) / 2), heng(b[0] + 0.05, b[2] - 0.05, b[3] - 0.03)],   // 日
+  b => { const cx = (b[0] + b[2]) / 2; return [pie(cx, b[1] + 0.02, b[0] + 0.02, b[3] - 0.02), na(cx + 0.02, b[1] + 0.2 * (b[3] - b[1]), b[2] - 0.1, b[3] - 0.04)]; },   // 人、八
+  b => { const cx = (b[0] + b[2]) / 2, ym = lerp(b[1], b[3], 0.32); return [heng(b[0] + 0.02, b[2] - 0.02, ym), shu(cx, b[1], b[3], false), pie(cx - 0.02, ym + 0.03, b[0] + 0.02, b[3] - 0.08), na(cx + 0.03, ym + 0.04, b[2] - 0.08, b[3] - 0.08)]; },   // 木
+  b => { const x = lerp(b[0], b[2], 0.45); return [dian(x - 0.02, lerp(b[1], b[3], 0.15)), dian(x - 0.04, lerp(b[1], b[3], 0.45)), pie(x + 0.04, lerp(b[1], b[3], 0.9), x - 0.05, lerp(b[1], b[3], 0.68))]; },   // 氵
+  b => { const x = lerp(b[0], b[2], 0.55); return [pie(x + 0.06, b[1], b[0] + 0.02, lerp(b[1], b[3], 0.42)), shu(x - 0.02, lerp(b[1], b[3], 0.28), b[3], false)]; },   // 亻
+  b => { const cx = (b[0] + b[2]) / 2; return [dian(cx, b[1] + 0.05), heng(b[0], b[2], lerp(b[1], b[3], 0.62))]; },   // 亠
+  b => { const cx = (b[0] + b[2]) / 2; return [heng(b[0] + 0.08, b[2] - 0.08, lerp(b[1], b[3], 0.35)), shu(cx, b[1] + 0.02, b[3] - 0.06, false), heng(b[0], b[2], b[3] - 0.04)]; },   // 土
+  b => { const y = lerp(b[1], b[3], 0.6); return [dian(b[0] + 0.06, y), na(b[0] + 0.12, b[1] + 0.12, b[2] - 0.12, b[3] - 0.04), dian((b[0] + b[2]) / 2, b[1] + 0.12, 0.8), dian(b[2] - 0.06, y - 0.06, 0.9)]; },   // 心
 ];
-// 一个字：由两三笔拼起来，笔画数、大小、位置都按种子错开，所以通篇不重样
-function glyph(c, cx, cy, w, h, idx) {
-  const R = rng(idx * 977 + 13), n = 2 + Math.floor(R() * 3);
-  for (let i = 0; i < n; i++) {
-    const tpl = STROKES[Math.floor(R() * STROKES.length)], k = 0.60 + R() * 0.40;
-    const ox = (R() - 0.5) * w * 0.18, oy = (R() - 0.5) * h * 0.18, bw = 0.82 + R() * 0.36;
-    for (const [x, y, rw, rh] of tpl) {
-      const thin = rh < 0.14 && rw > 0.3;
-      c.fillRect(cx + (x - 0.5) * w * k + ox, cy + (y - 0.5) * h * k + oy, rw * w * k * bw, thin ? h * 0.11 : rh * h * k);
-    }
+// 一个字：把格子左右或上下切开，切出来的块可以再切一次，每块放一个部件。笔画数接近常用字，远看是一片小字的质感
+function glyphPart(b, R, depth) {
+  const w = b[2] - b[0], h = b[3] - b[1], pick = a => a[Math.floor(R() * a.length)];
+  if (depth < 2 && R() < (depth ? 0.42 : 0.9) && Math.min(w, h) > 0.4) {
+    const lr = w > h * 1.2 || (w > h * 0.8 && R() < 0.55), k = lerp(0.36, 0.6, R()), g = 0.03;
+    if (lr) { const x = lerp(b[0], b[2], k); return [...glyphPart([b[0], b[1], x - g, b[3]], R, depth + 1), ...glyphPart([x + g, b[1], b[2], b[3]], R, depth + 1)]; }
+    const y = lerp(b[1], b[3], k); return [...glyphPart([b[0], b[1], b[2], y - g], R, depth + 1), ...glyphPart([b[0], y + g, b[2], b[3]], R, depth + 1)];
   }
+  const id = w < h * 0.7 ? pick([5, 6, 0, 3, 8, 0]) : h < w * 0.7 ? pick([7, 0, 1, 3, 8]) : pick([4, 0, 2, 8, 9, 1, 3, 0]);
+  return COMP[id](b, R);
 }
-function scrollPage(c, x0, y0, pw, ph, o = {}) {
-  const { hand = 1, alpha = 1, seed = 5, cols = 10 } = o;
-  const rows = Math.floor((ph - 2 * PAD) / ROW);
-  c.save(); c.globalAlpha = alpha;
-  // 纸
-  const g = c.createLinearGradient(x0, y0, x0 + pw * 0.4, y0 + ph);
-  g.addColorStop(0, '#eadbb9'); g.addColorStop(0.6, '#ddc99f'); g.addColorStop(1, '#cbb488');
-  c.fillStyle = g; c.fillRect(x0, y0, pw, ph);
-  c.strokeStyle = rgba(C.ink, 0.4); c.lineWidth = 2; c.strokeRect(x0 + 5, y0 + 5, pw - 10, ph - 10);
-  c.strokeStyle = rgba(C.ink, 0.14); c.lineWidth = 1; c.strokeRect(x0 + 14, y0 + 14, pw - 28, ph - 28);
-  c.save(); c.beginPath(); c.rect(x0 + PAD, y0 + PAD, pw - 2 * PAD, ph - 2 * PAD); c.clip();
-  for (let ci = 0; ci < cols; ci++) {
-    const cx = x0 + pw - PAD - COLG * (ci + 0.5);           // 竖排：自右向左
-    const music = ci === cols - 1;                          // 最左一列是工尺谱
-    c.strokeStyle = rgba(C.ink, 0.22); c.lineWidth = 1.2;   // 界行
-    c.beginPath(); c.moveTo(cx + COLG / 2, y0 + PAD); c.lineTo(cx + COLG / 2, y0 + ph - PAD); c.stroke();
-    for (let r = 0; r < rows; r++) {
-      if (((ci * 53 + r * 29 + seed) % 41) === 0 && r > 1) continue;   // 偶尔空一个字
-      const cx = x0 + pw - PAD - COLG * (ci + 0.5), cy = y0 + PAD + r * ROW + ROW * 0.5;
-      const h1 = ((ci * 131 + r * 97 + seed) * 2654435761 % 997) / 997;
-      const h2 = ((ci * 57 + r * 181 + seed) * 40503 % 883) / 883;
-      const done = hand > 0 && (r + ci) / (rows + cols) < hand;        // hand：唱到哪一行
-      c.fillStyle = rgba(C.ink, done ? 0.86 : 0.64);
-      if (music) {
-        c.beginPath(); c.arc(cx - COLG * 0.2, cy - ROW * 0.18, 3, 0, 6.2832); c.fill();
-        c.beginPath(); c.arc(cx + COLG * 0.16, cy + ROW * 0.16, 3, 0, 6.2832); c.fill();
-        c.lineWidth = 1.8; c.strokeStyle = rgba(C.ink, 0.72);
-        c.beginPath(); c.moveTo(cx - COLG * 0.2, cy - ROW * 0.18); c.lineTo(cx + COLG * 0.16, cy + ROW * 0.16); c.stroke();
-        c.fillStyle = rgba(C.ink, done ? 0.86 : 0.64);
-      } else {
-        glyph(c, cx, cy, COLG * 0.68, ROW * 0.78, ci * 37 + r * 11 + (seed | 0) * 101);
-        if (h1 > 0.55) glyph(c, cx + COLG * 0.15, cy + ROW * 0.12, COLG * 0.28, ROW * 0.34, ci * 13 + r * 29 + 7);
-        if (h2 > 0.7) glyph(c, cx - COLG * 0.13, cy - ROW * 0.13, COLG * 0.24, ROW * 0.30, ci * 41 + r * 5 + 23);
+const glyphStrokes = R => glyphPart([-0.48, -0.48, 0.48, 0.48], R, 0);
+// 整页的墨迹：每个字一条 Path2D 和一个墨色深浅。第一次用到时算好缓存（不随时间变，不影响像素）
+const INK = new Map();
+function pageInk(P, seed) {
+  const key = `${P.cols}x${P.rows}:${seed}`;
+  if (INK.has(key)) return INK.get(key);
+  const chars = [];
+  for (let ci = 0; ci < P.cols; ci++) {
+    const len = hash(ci, seed) < 0.3 ? P.rows - 1 - Math.floor(hash(ci, seed + 1) * 6) : P.rows;   // 段落末行短一截
+    const dip = 4 + Math.floor(hash(ci, seed + 2) * 4);
+    for (let r = 0; r < len; r++) {
+      const R = rng(seed * 7919 + ci * 131 + r), k = CELL * (0.84 + 0.16 * R());
+      const ox = colX(P, ci, r) + (R() - 0.5) * 3, oy = rowY(r) + (R() - 0.5) * 4, rot = (R() - 0.5) * 0.06;
+      const co = Math.cos(rot) * k, si = Math.sin(rot) * k, path = new Path2D();
+      for (const [pts, w] of glyphStrokes(R)) {
+        // 手写：每笔起止各抖一点，横画往右上扬，粗细随下笔轻重
+        const kw = 0.8 + 0.5 * R(), j = pts.map(([x, y], i) => [x + (R() - 0.5) * 0.06, y + (R() - 0.5) * 0.05 - x * 0.08 * (i > 0)]);
+        const sp = spline(j, 0.05, false);
+        addPoly(path, strokeOutline(sp, u => w(u) * kw).map(([x, y]) => [ox + co * (x + y * 0.06) - si * y, oy + si * x + co * y]));
       }
+      const ink = 0.9 - 0.32 * ((r + ci * 3) % dip) / dip - 0.08 * R();   // 蘸一次墨写几个字，越写越淡
+      chars.push({ ci, r, path, ink });
     }
   }
-  c.restore(); c.restore();
+  INK.set(key, chars);
+  return chars;
 }
-// 正在唱的那一行：一道暖光罩在那一列上，随唱词往下走
-function sungLight(c, x0, y0, pw, ph, u, cols = 10) {
-  if (u <= 0) return;
-  const rows = Math.floor((ph - 2 * PAD) / ROW);
-  const total = cols * rows, p = clamp(u) * total, ci = cols - 1 - Math.floor(p / rows), r = Math.floor(p % rows);
-  if (ci < 0) return;
-  const cx = x0 + pw - PAD - COLG * (ci + 0.5), cy = y0 + PAD + r * ROW + ROW * 0.5;
-  c.save(); c.globalCompositeOperation = 'lighter';
-  const g = c.createRadialGradient(cx, cy, 0, cx, cy, COLG * 1.7);
-  g.addColorStop(0, rgba(C.lampHot, 0.42)); g.addColorStop(0.42, rgba(C.lamp, 0.16)); g.addColorStop(1, rgba(C.lamp, 0));
-  c.fillStyle = g; c.fillRect(cx - COLG * 2, cy - 110, COLG * 4, 220);
-  c.restore();
-}
-
-// 灯下唱影卷的人：一条剪影，双手把一页影卷捧在胸前照着唱（纸是浅色的，衬在黑剪影上）
-function singer(c, x, y, s, t) {
-  const bob = 3 * Math.sin(t * 0.8);
-  c.save(); c.translate(x, y + bob); c.scale(s, s); c.fillStyle = '#0a0806';
-  c.beginPath(); c.arc(0, -262, 46, 0, 6.2832); c.fill();                 // 头
-  c.beginPath(); c.moveTo(-30, -302); c.lineTo(26, -302); c.lineTo(20, -286); c.lineTo(-26, -286); c.closePath(); c.fill();   // 瓜皮小帽
-  c.beginPath(); c.moveTo(-58, -212); c.quadraticCurveTo(-96, -60, -104, 0); c.lineTo(96, 0);
-  c.quadraticCurveTo(92, -140, 62, -214); c.closePath(); c.fill();        // 身子（长衫）
-  c.save(); c.translate(-4, -176); c.rotate(-0.06 + 0.025 * Math.sin(t * 0.9));
-  c.fillStyle = '#d8c39a'; c.fillRect(-98, -68, 200, 136);                 // 捧着的那一页
-  c.fillStyle = rgba(C.ink, 0.66);
-  for (let i = 0; i < 5; i++) for (let j = 0; j < 8; j++) {
-    const q = ((i * 7 + j * 13) % 5) * 0.9;                        // 竖排小字：一列一列往下
-    c.fillRect(-84 + i * 38 + (q % 2), -56 + j * 15, 11 + q, 9);
+// 纸：暖白，边缘泛黄发褐，几块水渍。light：灯照在纸上的那一点（页面坐标）
+function paper(c, P, light, k) {
+  const { PW, PH } = P;
+  c.save(); c.beginPath(); c.rect(0, 0, PW, PH); c.clip();
+  c.fillStyle = mixHex(C.cloth, C.clothMid, 0.4); c.fillRect(0, 0, PW, PH);
+  const R = rng(41);
+  for (let i = 0; i < 7; i++) {
+    const x = R() * PW, y = R() * PH, r = 40 + R() * 140, g = c.createRadialGradient(x, y, r * 0.2, x, y, r);
+    g.addColorStop(0, rgba(C.hide, 0.12)); g.addColorStop(0.8, rgba(C.hide, 0.06)); g.addColorStop(1, rgba(C.hide, 0));
+    c.fillStyle = g; c.fillRect(x - r, y - r, 2 * r, 2 * r);
   }
-  c.restore();
-  c.fillStyle = '#0a0806'; c.fillRect(-108, -200, 36, 66); c.fillRect(80, -200, 36, 66);   // 两只手压在纸两边
+  for (const [x0, y0, x1, y1] of [[0, 0, 70, 0], [PW, 0, PW - 70, 0], [0, 0, 0, 60], [0, PH, 0, PH - 60]]) {
+    const g = c.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, rgba(C.hideThick, 0.42)); g.addColorStop(1, rgba(C.hideThick, 0));
+    c.fillStyle = g; c.fillRect(0, 0, PW, PH);
+  }
+  // 灯下：近处暖亮，远处沉进暗里
+  const R2 = Math.hypot(PW, PH), g = c.createRadialGradient(light[0], light[1], 0, light[0], light[1], R2);
+  g.addColorStop(0, rgba(C.lampHot, 0.2 * k)); g.addColorStop(0.3, rgba(C.lampHot, 0)); g.addColorStop(0.62, rgba(C.night, 0.18)); g.addColorStop(1, rgba(C.night, 0.62));
+  c.fillStyle = g; c.fillRect(0, 0, PW, PH);
+  // 界行：极淡的竖线
+  c.strokeStyle = rgba(C.hideThick, 0.22); c.lineWidth = 1;
+  for (let ci = -1; ci < P.cols; ci++) { const x = P.PW - MARG - TITLE_W - (ci + 1) * COLW; c.beginPath(); c.moveTo(x, MARG - 10); c.lineTo(x, PH - MARG + 10); c.stroke(); }
   c.restore();
 }
+function scrollPage(c, P, o = {}) {
+  const { seed = 5, light = [P.PW * 0.6, P.PH * 0.35], k = 1 } = o;
+  paper(c, P, light, k);
+  for (const ch of pageInk(P, seed)) { c.fillStyle = rgba(C.ink, ch.ink); c.fill(ch.path); }
+  // 卷首：戏名，大一号
+  [...PLAY].forEach((s, i) => text(c, s, titleX(P), MARG + 66 + i * 78, { size: 62, color: C.ink, align: 'center', alpha: 0.9 }));
+}
+// 正在唱的那个字上一小团暖光
+function sungGlow(c, x, y, a) {
+  if (a <= 0) return;
+  c.save(); c.globalCompositeOperation = 'lighter';
+  const g = c.createRadialGradient(x, y, 0, x, y, 70);
+  g.addColorStop(0, rgba(C.lampHot, 0.26 * a)); g.addColorStop(1, rgba(C.lamp, 0));
+  c.fillStyle = g; c.fillRect(x - 70, y - 70, 140, 140); c.restore();
+}
+// 唱的人的一根食指：从右下伸进来，指尖点在正在唱的字右边。剪影，灯那一侧的边上有一道暖光
+function finger(c, tip, a) {
+  if (a <= 0) return;
+  const ang = 0.72, dx = Math.cos(ang), dy = Math.sin(ang), nx = -dy, ny = dx;
+  // 指尖、两节指骨、指根，再往后是手背，越来越宽，伸出画外
+  const along = [0, 12, 40, 74, 100, 120, 160, 240, 900];
+  const up = [10, 11, 12, 13.5, 12.5, 14.5, 28, 60, 120], lo = [10, 11, 12, 12.5, 13.5, 19, 42, 82, 150];
+  const side = (s, hw) => along.map((l, i) => [tip[0] + dx * l + nx * hw[i] * s, tip[1] + dy * l + ny * hw[i] * s]);
+  const cap = Array.from({ length: 9 }, (_, i) => { const q = Math.PI / 2 + (i / 8) * Math.PI; return [tip[0] + Math.cos(ang + q) * 11, tip[1] + Math.sin(ang + q) * 11]; });
+  const outline = spline([...cap, ...side(-1, up), ...side(1, lo).reverse()], 8, true);
+  c.save(); c.globalAlpha = a;
+  c.fillStyle = rgba(C.night, 0.26); c.save(); c.translate(18, 26); c.fill(addPoly(new Path2D(), outline)); c.restore();   // 落在纸上的影子
+  c.fillStyle = mixHex(C.night, C.night2, 0.6); c.fill(addPoly(new Path2D(), outline));
+  c.strokeStyle = rgba(C.lamp, 0.32); c.lineWidth = 2.4; c.lineCap = 'round';
+  c.beginPath(); spline(side(-1, up).slice(0, 6), 6, false).forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]))); c.stroke();
+  c.fillStyle = rgba(C.hideThick, 0.4); c.beginPath(); c.ellipse(tip[0] + dx * 13 - nx * 3, tip[1] + dy * 13 - ny * 3, 9, 6.5, ang, 0, 6.2832); c.fill();   // 指甲
+  c.restore();
+}
+// 唱到哪：s 秒内，一行唱 per 秒，换行用 gap 秒。返回 [行（小数）, 字位（小数）]
+function sungAt(s, rows, per = 3.6, gap = 0.5) {
+  const ci = Math.floor(s / (per + gap)), l = s - ci * (per + gap);
+  if (l < per) { const q = (l / per) * rows; return [ci, Math.floor(q) + EASE.draw(clamp((q % 1) * 4 - 3))]; }
+  const g = EASE.draw((l - per) / gap);
+  return [ci + g, lerp(rows - 1, 0, g)];
+}
+const sungPt = (P, [ci, r]) => {
+  const c0 = Math.floor(ci), f = ci - c0, r0 = Math.min(P.rows - 1, r);
+  return [lerp(colX(P, c0, r0), colX(P, c0 + 1, r0), f), rowY(0) + r0 * PITCH];
+};
 
 // ---------- R4a 影卷与剧目 ----------
+const P_A = page(22, 25), PA = { x: 704, y: 30, rot: -0.012 };
 function drawR4a(c, ctx, tau) {
-  const u = tau - T.R4a, k = 0.92, f = flame(ctx.t);
-  cloth(c, 620, 380, k * f.k, [0, 0, W, H], { spread: 1.6 });
-  lampGlow(c, 282, 236, 250, 0.95 * ramp(u, -0.4, 0.6, EASE.sine), { tight: 0.5 });
-  // 影卷：从右下方推上桌面
-  const px = lerp(706, 648, EASE.enter(clamp(u / 2.4))), py = 66;
-  const pAlpha = ramp(u, 0.1, 1.0, EASE.sine), z = lerp(0.96, 1, EASE.enter(clamp(u / 2.4)));
-  c.save(); c.translate(px + PAPER.w / 2, py + PAPER.h / 2); c.scale(z, z); c.translate(-(px + PAPER.w / 2), -(py + PAPER.h / 2));
-  scrollPage(c, px, py, PAPER.w, PAPER.h, { alpha: pAlpha, hand: ramp(u, 1.6, 12.4, EASE.linear) });
-  sungLight(c, px, py, PAPER.w, PAPER.h, ramp(u, 1.6, 12.4, EASE.linear));   // 唱三遍
+  const u = tau - T.R4a, f = flame(ctx.t), on = ramp(u, 0, 1.4, EASE.sine);
+  c.fillStyle = C.night; c.fillRect(0, 0, W, H);
+  const z = lerp(1.035, 1, EASE.settle(clamp(u / DUR('R4a'))));   // 很慢地推近
+  const s = u - 1.6, sp = s > 0 ? sungAt(s, P_A.rows) : [0, 0], pt = sungPt(P_A, sp);
+  c.save(); c.globalAlpha = on;
+  c.translate(PA.x + P_A.PW / 2, PA.y + P_A.PH / 2); c.rotate(PA.rot); c.scale(z, z); c.translate(-P_A.PW / 2, -P_A.PH / 2);
+  scrollPage(c, P_A, { light: [pt[0] - 120, pt[1] - 60], k: f.k });
+  sungGlow(c, pt[0], pt[1], ramp(u, 1.4, 2.0, EASE.sine) * f.k);
+  // 手指：唱之前从右下伸进来，唱完缩回去
+  const inK = ramp(u, 0.6, 1.6, EASE.settle), outK = ramp(u, 13.0, 13.9, EASE.lift);
+  finger(c, [pt[0] + COLW * 0.42 + 300 * (1 - inK) + 300 * outK, pt[1] + 6 + 260 * (1 - inK) + 260 * outK], 1);
   c.restore();
-  // 唱影卷的人站在纸前
-  singer(c, 430, 1052, 1, ctx.t);
-  // 剧目：一本一行，浮在左下角（纸和人都靠右，左边空出来）
+  // 剧目：左边暗处，一本一行
   const names = tx('R4a', 'b').split('　').filter(Boolean);
-  names.forEach((s, i) => {
-    const t0 = 6.4 + i * 0.8, a = win(u, t0, 13.4, 0.5), y = 400 + i * 96;
-    if (a > 0) text(c, s, 132, y, { size: 50, color: C.ink, alpha: a, tracking: 0.04, p: ramp(u, t0, t0 + 0.9, EASE.linear) });
+  names.forEach((n, i) => {
+    const t0 = 6.9 + i * 0.85, a = win(u, t0, DUR('R4a') - 0.3, 0.5);
+    if (a > 0) text(c, n, 116, 330 + i * 108, { size: 50, color: C.bone, alpha: a * 0.92, tracking: 0.04, p: ramp(u, t0, t0 + 0.8, EASE.linear) });
   });
-  text(c, tx('R4a', 'a'), CX, 1014, { size: 34, color: C.ink, align: 'center', tracking: 0.03, alpha: win(u, 0.7, 6.0, 0.5) });
+  const ca = win(u, 0.8, 6.5, 0.5);
+  caption(c, tx('R4a', 'a'), ca);
+  label(c, tx('R4a', 'src'), CX, 1046, { size: 17, color: C.boneSoft, align: 'center', alpha: ca });
 }
 
 // ---------- R4b 两合水 ----------
@@ -232,128 +272,127 @@ function drawR4b(c, ctx, tau) {
 }
 
 // ---------- R4c 三请樊梨花 ----------
-// 旗子：一排色块，锣鼓点上整片翻一次。
-const FLAGS = (() => {
-  const out = []; for (let i = 0; i < 13; i++) {
-    const x = 150 + i * 137, r = (i * 2749 % 97) / 97;
-    out.push({ x: x + (r - 0.5) * 40, ytop: 150 + r * 128, w: 128 + r * 46, h: 92 + r * 32, col: i % 3, a: 0.15 + i * 0.1, ph: r * 6.28 });
-  } return out;
-})();
-const FCOL = [C.red, C.yellow, C.green];
-// 锣鼓点上的震：每个 cue 给一次衰减的摆动，9.8s 那记锣最重
+// 旗是皮刻的道具：一面方旗，外沿一圈火焰牙边，旗心一团云纹，杆顶一个枪头一撮缨。扦手在台下举着，旗杆一直伸出画面。
+// 旗比樊梨花离布远一点（d 大），影子略大、略虚，看得出前后。锣鼓点上旗子绕杆翻一面。
+const FW = 150, FH = 186, D_FLAG = 0.16, D_FAN = 0;
+let FLAG = null;
+function flagShape() {
+  if (FLAG) return FLAG;
+  const body = [[8, 0], [FW, 6], [FW, FH], [8, FH - 6]], med = circle(FW / 2 + 6, FH / 2, 50, 40);
+  const holes = [];
+  for (let i = 0; i < 7; i++) holes.push(circle(26 + i * 18.6, 22, 4.4, 12), circle(26 + i * 18.6, FH - 22, 4.4, 12));
+  for (let i = 1; i < 8; i++) holes.push(circle(FW - 18, 22 + i * 18, 4.4, 12));
+  const medHoles = fill(med, 'cloud', { seed: 83, size: 15, margin: 4 });
+  const teeth = new Path2D();
+  for (let i = 0; i < 8; i++) {   // 右沿的火焰牙：每个牙往后（外）弯一点
+    const y0 = 6 + i * (FH - 6) / 8, y1 = 6 + (i + 1) * (FH - 6) / 8;
+    addPoly(teeth, [[FW, y0], [FW + 16, y0 + (y1 - y0) * 0.35], [FW + 26, y1 + 3], [FW, y1]]);
+  }
+  for (let i = 0; i < 7; i++) {   // 下沿
+    const x0 = FW - i * (FW - 8) / 7, x1 = FW - (i + 1) * (FW - 8) / 7, y = FH - 6 * (i / 7);
+    addPoly(teeth, [[x0, y], [x0 - (x0 - x1) * 0.35, y + 16], [x1 - 3, y + 26], [x1, y]]);
+  }
+  const bodyP = addPoly(new Path2D(), body); for (const h of holes) addPoly(bodyP, h);
+  const medP = addPoly(new Path2D(), med); for (const h of medHoles) addPoly(medP, h);
+  FLAG = { bodyP, medP, teeth, bodyO: addPoly(new Path2D(), body), medO: addPoly(new Path2D(), med), holes: [...holes, ...medHoles] };
+  return FLAG;
+}
+const FCOL = [[C.red, C.yellow], [C.yellow, C.red], [C.green, C.yellow]];
+// 屏幕上的旗杆顶（投影之后）；画进透过率层之前反算回影人空间
+const FLAGS = [[300, 360, 0], [530, 270, 1], [1020, 240, 2], [1250, 310, 0], [1470, 250, 1], [1690, 340, 2]].map(([x, y, k], i) => ({ x, y, k, ph: hash(i, 17) * 6.28, t0: 1.85 + [2, 0, 4, 1, 5, 3][i] * 0.13 }));
 const BEATS = [9.0, 9.4, 9.8];
 const shake = u => BEATS.reduce((s, t) => s + (u > t ? Math.exp(-(u - t) * 3.4) * Math.sin((u - t) * 15) : 0), 0);
-function flagField(c, u, t) {
-  const sh = shake(u), kk = ramp(u, 0, 0.8, EASE.sine);
-  const ripple = 0.5 * Math.sin(t * 3.4) + sh * 0.5;              // 整片一起翻
-  for (const [i, F] of FLAGS.entries()) {
-    const rise = ramp(u, F.a, F.a + 0.85, EASE.lift);
-    if (rise <= 0.001) continue;
-    const overshoot = (1 - ramp(u, F.a + 0.85, F.a + 1.9, EASE.settle));
-    const y = lerp(H + 140, F.ytop, rise) - overshoot * 34;
-    const fold = 0.16 + ripple + 0.2 * Math.sin(t * 4.6 + F.ph);  // 旗面翻动
-    const alpha = clamp(rise * 1.4) * kk;
-    const x = F.x + sh * 10;
-    c.save(); c.globalAlpha = alpha;
-    c.fillStyle = rgba('#1b1409', 0.9); c.fillRect(x - 5, y - 10, 9, F.h + 170);        // 旗杆
-    const top = [x + 6, y], w = F.w, h = F.h, sk = fold * 54;
-    c.fillStyle = FCOL[F.col];
-    c.beginPath(); c.moveTo(top[0], top[1]); c.lineTo(top[0] + w, top[1] + sk); c.lineTo(top[0] + w, top[1] + sk + h); c.lineTo(top[0], top[1] + h); c.closePath(); c.fill();
-    c.fillStyle = rgba('#120c06', 0.34);                                                // 翻过去的那一折
-    c.beginPath(); c.moveTo(top[0] + w * 0.55, top[1] + sk * 0.55); c.lineTo(top[0] + w, top[1] + sk); c.lineTo(top[0] + w, top[1] + sk + h); c.lineTo(top[0] + w * 0.55, top[1] + sk * 0.55 + h); c.closePath(); c.fill();
-    c.strokeStyle = rgba(C.ink, 0.85); c.lineWidth = 2.4;
-    c.beginPath(); c.moveTo(top[0], top[1]); c.lineTo(top[0] + w, top[1] + sk); c.lineTo(top[0] + w, top[1] + sk + h); c.lineTo(top[0], top[1] + h); c.closePath(); c.stroke();
-    c.restore();
+// 翻旗：每个时刻起一道，从左到右挨个翻过去
+const FLIPS = [4.4, 7.2, 9.0, 9.4];
+const flipOf = (u, i) => FLIPS.reduce((s, t) => s + EASE.draw(clamp((u - t - i * 0.06) / 0.45)), 0);
+function flags(g, u, t) {
+  const F = flagShape(), m = optics(1, D_FLAG, LAMP.s).m, sh = shake(u), SC = 0.92;
+  for (const [i, Fl] of FLAGS.entries()) {
+    const rise = ramp(u, Fl.t0, Fl.t0 + 0.8, EASE.settle);
+    if (rise <= 0) continue;
+    const px = LAMP.x + (Fl.x - LAMP.x) / m, py = LAMP.y + (Fl.y - LAMP.y) / m + (1 - rise) * 760;
+    const th = 0.07 * Math.sin(t * 1.6 + Fl.ph) + 0.025 * Math.sin(t * 3.3 + Fl.ph * 2) + 0.1 * sh * (i % 2 ? 1 : -1);
+    const fx = Math.cos(Math.PI * flipOf(u, i)), [body, medc] = FCOL[Fl.k];
+    g.save(); g.translate(px, py + 680 * SC); g.rotate(th); g.translate(0, -680 * SC); g.scale(SC, SC);
+    g.fillStyle = C.black; g.fillRect(-4.5, -26, 9, 1400);                                  // 旗杆
+    g.beginPath(); g.moveTo(0, -66); g.lineTo(11, -42); g.lineTo(0, -28); g.lineTo(-11, -42); g.closePath(); g.fill();   // 枪头
+    g.fillStyle = C.red; g.beginPath(); g.ellipse(0, -18, 11, 14, 0, 0, 6.2832); g.fill();   // 缨
+    g.scale(fx, 1);
+    g.fillStyle = body; g.fill(F.bodyP, 'evenodd');
+    g.fillStyle = medc; g.fill(F.medP, 'evenodd');
+    g.fillStyle = C.black; g.fill(F.teeth);
+    g.strokeStyle = rgba(C.black, 0.85); g.lineWidth = 3; g.stroke(F.bodyO); g.lineWidth = 2.4; g.stroke(F.medO);
+    g.restore();
   }
 }
-// 锣鼓点炸开的圈：从画面中心一圈圈推出去
-function shockRings(c, u) {
-  for (const t0 of BEATS) {
-    const age = u - t0; if (age <= 0 || age > 0.55) continue;
-    const k = 1 - age / 0.55, r = 120 + age * 1500;
-    c.save(); c.globalCompositeOperation = 'lighter'; c.strokeStyle = rgba(C.lampHot, 0.5 * k); c.lineWidth = 26 * k;
-    c.beginPath(); c.arc(CX, CY, r, 0, 6.2832); c.stroke(); c.restore();
-  }
-}
-// 鞭梢甩到的地方炸开一小簇线，表示那一声响
-function whipCrack(c, x, y, u) {
-  const k = ramp(u, 1.55, 1.8, EASE.enter) * (1 - ramp(u, 1.95, 2.6, EASE.sine));
-  if (k <= 0) return;
-  c.save(); c.globalCompositeOperation = 'lighter'; c.strokeStyle = rgba(C.lampHot, 0.7 * k); c.lineWidth = 3.5; c.lineCap = 'round';
-  for (let i = 0; i < 9; i++) { const a = i / 9 * 6.2832, r = 26 + 40 * (1 - k); c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * (r + 40) * k, y + Math.sin(a) * (r + 40) * k); c.stroke(); }
-  c.restore();
-}
+// 樊梨花的前手：两次扬鞭（1.7s 一次，5.6s 一次），锣鼓点上再抖一下
+const ARM = [[0, 0.75], [0.9, 0.85], [1.35, 2.85, EASE.sine], [1.68, 1.9, EASE.enter], [2.5, 2.15, EASE.settle], [5.0, 2.15], [5.35, 2.75, EASE.sine], [5.62, 1.9, EASE.enter], [6.4, 2.15, EASE.settle]];
+const WRIST = [[0, 0.1], [0.9, 0.1], [1.35, -0.5, EASE.sine], [1.68, 0.55, EASE.enter], [2.5, 0.15, EASE.settle], [5.0, 0.15], [5.35, -0.5, EASE.sine], [5.62, 0.55, EASE.enter], [6.4, 0.15, EASE.settle]];
+const armAt = u => keys(u, ARM) + 0.16 * shake(u);
 function drawR4c(c, ctx, tau) {
-  const u = tau - T.R4c, f = flame(ctx.t);
+  const u = tau - T.R4c, f = flame(ctx.t), sh = shake(u);
+  const calm = ramp(u, 10.3, 11.8, EASE.sine), k = (0.92 + 0.08 * Math.abs(sh)) * (1 - 0.16 * calm);
   const L = { x: LAMP.x + f.dx, y: LAMP.y + f.dy };
-  cloth(c, 960, 500, 0.92 * f.k, [0, 0, W, H], { spread: 1.5 });
-  flagField(c, u, ctx.t);
-  // 樊梨花一个箭步落在台下正中
-  const appear = ramp(u, 0.1, 1.4, EASE.settle);
-  const d = 0.62 * (1 - ramp(u, 0.15, 1.6, EASE.enter));
-  const whipK = ramp(u, 1.5, 2.1, EASE.enter);
-  const M = solveFan({ x: 960, y: 1046, s: 0.82, a: { ...POSE_FAN, chest: 0.02 * Math.sin(ctx.t * 0.9) + shake(u) * 0.03, head: 0.03 * Math.sin(ctx.t * 1.1), plume: 0 } });
-  const g = ctx.P.begin(ctx.scale);
-  drawFan(g, M, { alpha: appear, t: ctx.t, plume: appear, whip: whipK });
+  cloth(c, L.x, L.y, k * f.k, [0, 0, W, H], { spread: 1.5 });
+  // 旗：一层投影
+  let g = ctx.P.begin(ctx.scale);
+  flags(g, u, ctx.t);
+  const OF = optics(1, D_FLAG, LAMP.s);
+  ctx.P.project(c, { lx: L.x, ly: L.y, m: OF.m, w: OF.w, scale: ctx.scale, alpha: clamp(k * 1.2) });
+  // 樊梨花：一个箭步从灯那边落到布上（影子由大而虚变小变实）
+  const enter = ramp(u, 0.1, 1.2, EASE.linear), X = lerp(1020, 820, EASE.settle(enter)), d = D_FAN + 0.42 * (1 - EASE.enter(enter));
+  const vel = (armAt(u) - armAt(u - 0.05)) / 0.05, swing = clamp(-vel * 0.28, -0.5, 1);
+  const a = { ...POSE_FAN, chest: 0.015 * Math.sin(ctx.t * 0.9) + sh * 0.03, head: 0.03 * Math.sin(ctx.t * 1.1),
+    armFrontU: armAt(u), armFrontF: 0.34 + 0.1 * Math.sin(ctx.t * 1.3), handFront: keys(u, WRIST),
+    armBackU: -0.3 + 0.04 * Math.sin(ctx.t * 1.2), legFront: keys(u, [[0, 0.45], [1.2, 0.14, EASE.settle]]), legBack: keys(u, [[0, -0.4], [1.2, -0.12, EASE.settle]]) };
+  const M = solveFan({ x: X, y: 958, s: 0.72, a });
+  const appear = ramp(u, 0.05, 0.6, EASE.sine);
+  g = ctx.P.begin(ctx.scale);
+  drawFan(g, M, { alpha: appear, t: ctx.t, plume: 1, whip: 1, swing });
   const { m, w } = optics(1, d, LAMP.s);
-  ctx.P.project(c, { lx: L.x, ly: L.y, m, w, scale: ctx.scale, alpha: clamp(0.92 * 1.2) });
-  // 锣鼓点上灯闪、圈、鞭梢
-  const sh = shake(u);
-  if (sh > 0) { c.save(); c.globalCompositeOperation = 'lighter'; lampGlow(c, 960, 500, 520, 0.32 * Math.abs(sh), { tight: 0.4 }); c.restore(); }
-  shockRings(c, u);
-  const hp = anchorFan(M, 'handFront', [-54, -490]);
-  whipCrack(c, hp[0], hp[1], u);
-  // 最后一锤之后静一秒，画面略收，把热闹留在前头
-  const calm = ramp(u, 10.4, 11.8, EASE.sine);
-  if (calm > 0) { c.save(); c.fillStyle = rgba(C.night, 0.34 * calm); c.fillRect(0, 0, W, H); c.restore(); }
-  // 剧目名压在顶端的横幅上，不跟旗子抢位置
-  const tA = win(u, 1.2, DUR('R4c') - 0.2, 0.6);
-  if (tA > 0) {
-    c.save(); c.globalAlpha = tA; c.fillStyle = rgba(C.night, 0.82); c.fillRect(0, 0, W, 128);
-    c.fillStyle = rgba(C.lamp, 0.22); c.fillRect(0, 126, W, 2); c.restore();
-    text(c, tx('R4c', 'a'), CX, 90, { size: 64, color: C.lamp, align: 'center', tracking: 0.12, alpha: tA, p: ramp(u, 1.2, 2.0, EASE.linear) });
-  }
-  text(c, tx('R4c', 'b'), CX, 1014, { size: 32, color: C.ink, align: 'center', tracking: 0.03, alpha: win(u, 10.5, DUR('R4c') - 0.2, 0.5) });
+  ctx.P.project(c, { lx: L.x, ly: L.y, m, w, scale: ctx.scale, alpha: clamp(k * 1.2) });
+  const R = rodsFan(M), FOOT = { neck: [X + 70, 1500], handFront: [X - 140, 1560], handBack: [X + 330, 1520] };
+  for (const key of ['neck', 'handFront', 'handBack']) rod(c, project(R[key], m, L), FOOT[key], { alpha: appear });
+  // 锣鼓点上灯一跳
+  if (sh > 0) lampGlow(c, L.x, L.y, 620, 0.2 * Math.abs(sh), { tight: 0.3 });
+  // 戏名写在布上（照片头 A3 的写法）；最后一锤之后换成一句说明
+  const tA = win(u, 0.9, 10.0, 0.6);
+  text(c, tx('R4c', 'a'), W - 96, 150, { size: 80, color: C.ink, align: 'right', tracking: 0.08, alpha: tA, p: ramp(u, 0.9, 2.2, EASE.linear) });
+  const tb = win(u, 10.5, DUR('R4c') - 0.2, 0.5);
+  text(c, tx('R4c', 'b'), CX, 1004, { size: 36, color: C.ink, align: 'center', tracking: 0.04, alpha: tb });
+  label(c, tx('R4c', 'src'), CX, 1044, { size: 17, color: rgba(C.ink, 0.6), align: 'center', alpha: tb });
 }
 
 // ---------- R4d 谱 ----------
-// 影卷和代码并排：两种竖行。代码这一栏一个词一列，从上往下读，右边起。
-// 一条光标从上往下走一遍，走过的那几列亮起来——每演一次，这份谱重新生成一次。
-const CODE = ['谱 {', '卷:25', '唱段:32', '影图:4', '剧目:[', '樊梨花', ']}'];
+// 左边是同一种影卷的一页，右边是一段代码，同样的行距。代码整段转九十度：每一行从上往下读，第一行在最右，和影卷一样自右向左排。
+// 一道暖光顺着影卷的一行往下走，同时代码里的光标走同一行——每演一次，这份谱重新生成一次。
+const P_D = page(9, 25), DS = 0.8, PD = { x: 390, y: 100 };
+const CODE = ['scene("三请樊梨花") {', '  lamp.on()', '  sing(唱段[3])', '  pose(签, 0.62)', '  cast(影, 布)', '}'];
+const CODE_SIZE = 38, LH = 58, RX = 1470;
 function drawR4d(c, ctx, tau) {
-  const u = tau - T.R4d, a = ramp(u, 0.2, 1.2, EASE.sine);
-  c.fillStyle = C.screen; c.fillRect(0, 0, W, H);
-  // 影卷一页（竖排毛笔字）
-  const pw = 500, ph = 880, px = 250, py = 130;
-  scrollPage(c, px, py, pw, ph, { cols: 8, alpha: a, hand: 1 });
-  label(c, '影卷', px, py - 26, { size: 24, color: rgba(C.bone, 0.7), alpha: a });
-  // 代码：和影卷同样的竖行，一列一个词
-  const colw = 64, charH = 46, cw = CODE.length * colw + 56, chh = 5 * charH + 96;
-  const cx0 = 1150, cy0 = 300;
-  const p = ramp(u, 1.2, 9.0, EASE.linear);                       // 光标走过多少
-  c.save(); c.globalAlpha = a;
-  c.fillStyle = rgba(C.bone, 0.045); c.fillRect(cx0 - 34, cy0 - 60, cw, chh);
-  c.strokeStyle = rgba(C.bone, 0.22); c.lineWidth = 2; c.strokeRect(cx0 - 34, cy0 - 60, cw, chh);
-  // 竖行自右向左：最右边是第一列
-  const LENS = CODE.map(l => [...l].length), total = LENS.reduce((n, v) => n + v, 0);
-  const colX = i => cx0 + (CODE.length - 1 - i) * colw;
-  const cur = clamp(p) * total;
-  let seen = 0;
-  CODE.forEach((line, i) => {
-    [...line].forEach((ch, j) => {
-      const at = seen / total; seen++;
-      const done = clamp((p - at) * total * 0.6);                      // 光标走过这里没有
-      text(c, ch, colX(i), cy0 + j * charH, { size: 36, font: 'mono', color: done > 0.5 ? rgba(C.lampHot, 0.92) : rgba(C.bone, 0.42) });
-    });
-  });
-  // 光标：一个琥珀色的小方块，沿着当前那一列往下走
-  let ci = 0, acc = 0;
-  while (ci < LENS.length - 1 && cur > acc + LENS[ci]) { acc += LENS[ci]; ci++; }
-  c.globalCompositeOperation = 'lighter';
-  c.fillStyle = rgba(C.lamp, 0.5); c.fillRect(colX(ci) - 4, cy0 + (cur - acc) * charH - 30, 44, 40);
+  const u = tau - T.R4d, a = ramp(u, 0.1, 0.9, EASE.sine), f = flame(ctx.t);
+  c.fillStyle = C.night; c.fillRect(0, 0, W, H);
+  const p = ramp(u, 0.9, DUR('R4d') - 0.6, EASE.linear) * CODE.length, li = Math.min(CODE.length - 1, Math.floor(p)), fr = p >= CODE.length ? 1 : p - li;
+  // 影卷
+  c.save(); c.globalAlpha = a; c.translate(PD.x, PD.y); c.scale(DS, DS);
+  const pt = [colX(P_D, li, fr * (P_D.rows - 1)), rowY(0) + fr * (P_D.rows - 1) * PITCH];
+  scrollPage(c, P_D, { seed: 9, light: [P_D.PW * 0.55, P_D.PH * 0.3], k: f.k });
+  sungGlow(c, pt[0], pt[1], ramp(u, 0.8, 1.2, EASE.sine) * (1 - ramp(u, DUR('R4d') - 0.6, DUR('R4d') - 0.2, EASE.sine)));
   c.restore();
-  label(c, '代码', cx0 - 34, cy0 - 86, { size: 24, color: rgba(C.bone, 0.7), alpha: a });
-  text(c, tx('R4d', 'a'), CX, 1014, { size: 34, color: C.bone, align: 'center', tracking: 0.03, alpha: win(u, 0.6, DUR('R4d') - 0.2, 0.5) });
+  // 代码：整段转九十度
+  const top = PD.y + MARG * DS;
+  c.save(); c.globalAlpha = a; c.translate(RX - CODE_SIZE * 0.8, top); c.rotate(Math.PI / 2);
+  CODE.forEach((line, i) => {
+    text(c, line, 0, i * LH, { size: CODE_SIZE, font: 'mono', color: rgba(C.bone, 0.5) });
+    const lit = i < li ? 1 : i === li ? fr : 0;
+    if (lit > 0) text(c, line, 0, i * LH, { size: CODE_SIZE, font: 'mono', color: C.lampHot, alpha: 0.92, p: lit });
+  });
+  if (u > 0.9 && p < CODE.length) {   // 光标
+    const line = CODE[li], n = [...line].length, x = measure(c, [...line].slice(0, Math.floor(fr * n)).join(''), CODE_SIZE, 'mono');
+    c.globalCompositeOperation = 'lighter'; c.fillStyle = rgba(C.lamp, 0.45); c.fillRect(x, li * LH - CODE_SIZE * 0.82, CODE_SIZE * 0.6, CODE_SIZE * 1.02);
+  }
+  c.restore();
+  text(c, tx('R4d', 'a'), CX, 1004, { size: 36, color: C.bone, align: 'center', tracking: 0.04, alpha: win(u, 0.6, DUR('R4d') - 0.2, 0.5) });
 }
 
 export function drawR4(c, tau, ctx) {
@@ -362,4 +401,3 @@ export function drawR4(c, tau, ctx) {
   if (tau < T.R4d) return drawR4c(c, ctx, tau);
   return drawR4d(c, ctx, tau);
 }
-void layer; void anchorFan; void POSE_SING;
