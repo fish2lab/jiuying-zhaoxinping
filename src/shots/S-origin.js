@@ -10,7 +10,7 @@ import { clamp, lerp, ramp, win, EASE } from '../engine/time.js';
 import { C, W, H, CX, rgba } from '../engine/tokens.js';
 import { text, label } from '../engine/paint.js';
 import { shotStarts, seqById } from '../plan.js';
-import { CHINA, ISLANDS, NE, NE_EDGES, NE_LABELS, EAST, PLACES, ROUTES, GATES, PICK, proj } from '../art/map-S.js';
+import { RINGS, NE, NE_LABELS, EAST, PLACES, ROUTES, GATES, PICK, proj } from '../art/map-S.js';
 
 const SEQ = seqById('S'), T = shotStarts(SEQ);
 const DUR = id => SEQ.shots.find(s => s.id === id).dur;
@@ -21,19 +21,21 @@ const path = (pts, close = true) => { const p = new Path2D(); pts.forEach((q, i)
 const P = (lon, lat) => proj(lon, lat);
 
 // 投影后的几何只算一次
-const CH = CHINA.map(p => P(p[0], p[1]));
-const ISL = ISLANDS.map(is => is.map(p => P(p[0], p[1])));
-const NE_P = { liao: NE.liao.map(p => P(p[0], p[1])), jilin: NE.jilin.map(p => P(p[0], p[1])), heilong: NE.heilong.map(p => P(p[0], p[1])) };
-const NE_E = NE_EDGES.map(e => e.map(p => P(p[0], p[1])));
-const EAST_P = P(EAST[0], EAST[1]);
-const PT = PLACES.map(o => ({ ...o, p: P(o.lon, o.lat) }));
-const RT = ROUTES.map(r => ({ ...r, p: r.pts.map(q => P(q[0], q[1])) }));
+// 数据已经是画布坐标，proj 只是留着给需要补经纬度的时刻用
+const RS = RINGS;                                  // 全部省的环（陆地与国界都逐环画）
+const NE_P = { liao: NE.liao, jilin: NE.jilin, heilong: NE.heilong };
+const EAST_P = EAST;
+const PT = PLACES;
+const RT = ROUTES;
+void P;
 
 // ---------- 地图底板 ----------
 // o.xf = [cx, cy, k] 是推镜头：先把整个地图缩放 k 倍，再让 (cx, cy) 落到画面中心。
 // o.over(c, k) 在同一个坐标系里画覆盖层（点、名字、路线），k 传出去好把线宽除回去。
+// 取景只看主体：南海那些小岛在图上是点缀，把它们算进包围盒会把大陆顶到画面上半部
+const MAIN = RS.filter(rg => Math.min(...rg.map(q => q[1])) < 880);
 const FIT = pad => {
-  const xs = CH.map(p => p[0]), ys = CH.map(p => p[1]);
+  const xs = MAIN.flatMap(rg => rg.map(p => p[0])), ys = MAIN.flatMap(rg => rg.map(p => p[1]));
   const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
   return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, k: Math.min(W / (x1 - x0), H / (y1 - y0)) };
 };
@@ -49,27 +51,27 @@ function drawMap(c, o = {}) {
     c.save(); c.globalAlpha *= land;
     const g = c.createLinearGradient(0, 0, W, H);
     g.addColorStop(0, '#1a1510'); g.addColorStop(0.6, C.night2); g.addColorStop(1, '#231c14');
-    c.fillStyle = g; c.fill(path(CH)); ISL.forEach(is => c.fill(path(is)));
+    c.fillStyle = g; RS.forEach(rg => c.fill(path(rg)));
     c.restore();
   }
   if (outline > 0) {
     c.save(); c.globalAlpha *= outline;
-    c.strokeStyle = rgba(C.bone, 0.42); c.lineWidth = L(1.5); c.lineJoin = 'round'; c.stroke(path(CH));
-    ISL.forEach(is => c.stroke(path(is)));
+    c.strokeStyle = rgba(C.bone, 0.42); c.lineWidth = L(1.5); c.lineJoin = 'round'; RS.forEach(rg => c.stroke(path(rg)));
     c.restore();
   }
   // 三省：S3 起填色，S4 亮到琥珀。三省用同一个色，黑龙江再亮一点由 extra 加强。
   // 裁进国界里，免得填色越出海岸线。
   if (province > 0) {
-    c.save(); c.clip(path(CH));
+    c.save();
     const fill = (pts2, extra) => {
       c.fillStyle = C.night2; c.globalAlpha = province; c.fill(path(pts2));
       c.globalAlpha = 1; c.fillStyle = rgba(C.lamp, clamp((0.15 + extra) * province)); c.fill(path(pts2));
     };
-    fill(NE_P.liao, 0); fill(NE_P.jilin, 0); fill(NE_P.heilong, 0.24 * provHi);
+    const fillR = (rgs, extra) => rgs.forEach(rg => { c.globalAlpha = province; c.fillStyle = C.night2; c.fill(path(rg)); c.globalAlpha = clamp((0.15 + extra) * province); c.fillStyle = rgba(C.lamp, 1); c.fill(path(rg)); });
+    fillR(NE_P.liao, 0); fillR(NE_P.jilin, 0); fillR(NE_P.heilong, 0.24 * provHi);
     c.globalAlpha = province * 0.7;
     c.strokeStyle = rgba(C.lamp, 0.5 + 0.35 * provHi); c.lineWidth = L(1.4);
-    NE_E.forEach(e => c.stroke(path(e, false)));
+    c.stroke(path(RS.find(rg => rg.length > 100 && rg.some(q => q[1] > 300)), false));
     c.restore();
   }
   if (over) over(c, L);
@@ -168,11 +170,11 @@ function drawS3(c, tau) {
     });
     // 出口名：线走到哪一个点，哪一个名字亮
     GATES.forEach(G => {
-      const r = RT[G.route], gi = ROUTES[G.route].gateIdx, at = 1.2 + G.route * 0.22 + (gi / (r.p.length - 1)) * 2.8;
+      const ri = G.route, r = RT[ri], gi = RT[ri].gateIdx, at = 1.2 + ri * 0.22 + (gi / (r.p.length - 1)) * 2.8;
       const q = r.p[gi];
       label(g, G.n, q[0] + G.dx, q[1] + G.dy, { size: 17, color: rgba(C.lamp, 0.85), align: G.align, alpha: ramp(tau, at, at + 0.6, EASE.sine) });
     });
-    NE_LABELS.forEach(o => { const q = P(o.lon, o.lat); text(g, o.n, q[0], q[1], { size: 26, color: rgba(C.bone, 0.5), align: 'center', tracking: 0.1, alpha: prov }); });
+    NE_LABELS.forEach(o => { const q = o.p; text(g, o.n, q[0], q[1], { size: 26, color: rgba(C.bone, 0.5), align: 'center', tracking: 0.1, alpha: prov }); });
   } });
   text(c, tx('S3', 'a'), CX, 952, { size: 38, color: C.bone, align: 'center', tracking: 0.04, alpha: win(tau, 0.8, 6.2, 0.4) });
   text(c, tx('S3', 'b'), CX, 1006, { size: 38, color: C.bone, align: 'center', tracking: 0.04, alpha: win(tau, 6.4, d - 0.2, 0.4) });
@@ -182,10 +184,9 @@ function drawS3(c, tau) {
 // 三省同色 → 黑龙江再亮 → 点出望奎 → 推近落定。推镜头用对数插值，越推越快才不闷。
 function drawS4(c, tau) {
   const d = DUR('S4');
-  const LX = P(NE_LABELS[2].lon, NE_LABELS[2].lat);          // 黑龙江的重心
-  const HLT = P(126.60, 45.80), WK = P(126.50, 46.80);
+  const HLT = proj(126.60, 45.80), WK = proj(126.50, 46.80);
   const push = ramp(tau, 5.4, 9.4, EASE.draw);
-  const base = FIT(150), zk = base.k * Math.pow(1.7, push);
+  const base = FIT(150), zk = base.k * Math.pow(2.4, push);
   const xf = [lerp(base.cx, WK[0], push), lerp(base.cy, WK[1], push), zk];
   c.fillStyle = C.night; c.fillRect(0, 0, W, H);
   const prov = ramp(tau, 0.4, 1.6, EASE.draw);
@@ -195,7 +196,7 @@ function drawS4(c, tau) {
       const s = L(1);                                  // 推近后点与名字仍按屏幕大小画
       // 辽南、龙江两点：论先后，黑龙江晚于辽南
       const pulse = win(tau, 3.0, 6.2, 0.5, EASE.sine);
-      if (pulse > 0) { pin(g, L, P(122.40, 39.90), 1, { r: 6 * s, color: rgba(C.bone, 0.7) }); pin(g, L, HLT, 1, { r: 6 * s, color: rgba(C.bone, 0.7) }); }
+      if (pulse > 0) { pin(g, L, proj(122.40, 39.90), 1, { r: 6 * s, color: rgba(C.bone, 0.7) }); pin(g, L, HLT, 1, { r: 6 * s, color: rgba(C.bone, 0.7) }); }
       // 望奎：点一下，露出名字，然后镜头落上去
       const wk = ramp(tau, 5.0, 5.4, EASE.enter);
       if (wk > 0) pin(g, L, WK, wk, { r: 9 * s, ring: 1 - ramp(tau, 5.4, 6.6, EASE.sine), color: C.lampHot, name: '望奎', dx: 22 * s, dy: -20 * s, align: 'left', size: 30 * s, nameAlpha: ramp(tau, 6.2, 7.0, EASE.sine) });
@@ -203,7 +204,8 @@ function drawS4(c, tau) {
   });
   // 三省上面那句
   const la = win(tau, 1.8, 4.6, 0.5, EASE.sine);
-  if (la > 0) text(c, '彼此差异不大', LX[0], LX[1] + 6, { size: 30, color: rgba(C.lamp, 0.9), align: 'center', tracking: 0.08, alpha: la * (1 - ramp(tau, 5.0, 5.8, EASE.sine)) });
+  const MID = NE_P.heilong[0][Math.floor(NE_P.heilong[0].length / 2)];
+  if (la > 0) text(c, '彼此差异不大', MID[0], MID[1] + 6, { size: 30, color: rgba(C.lamp, 0.9), align: 'center', tracking: 0.08, alpha: la * (1 - ramp(tau, 5.0, 5.8, EASE.sine)) });
   text(c, tx('S4', 'a'), CX, 890, { size: 38, color: C.bone, align: 'center', tracking: 0.04, alpha: win(tau, 2.0, 6.0, 0.4) });
   text(c, tx('S4', 'b'), CX, 948, { size: 38, color: C.bone, align: 'center', tracking: 0.04, alpha: win(tau, 6.4, d - 0.2, 0.4) });
 }
