@@ -31,37 +31,48 @@ let cache = null;
 function art() {
   if (cache) return cache;
   const { w, h } = SC.cloth, K = SC.K, pw = Math.round(w * K), ph = Math.round(h * K), PAD = 90;
-  cache = { pw, ph, K, PAD, fig: layer(pw + 2 * PAD, ph + 2 * PAD), acc: layer(pw + 2 * PAD, ph + 2 * PAD), cl: layer(pw, ph) };
+  cache = { pw, ph, K, PAD, cl: layer(pw, ph), figs: [] };
   return cache;
 }
-// 影人画进贴图层（透明底，乘到布上就是影子）；pose 每帧都可能变，所以每帧重画这一张
-function figure(pose, s) {
-  const A = art(), g = A.fig.c;
+// 每个影人一张贴图层（影人画在这层）和一张半影采样层；按需分配，只挂一个影人时只用到第 0 张
+function figLayer(i) {
+  const A = art();
+  return A.figs[i] || (A.figs[i] = { fig: layer(A.pw + 2 * A.PAD, A.ph + 2 * A.PAD), acc: layer(A.pw + 2 * A.PAD, A.ph + 2 * A.PAD) });
+}
+// 一个影人画进它自己的贴图层（透明底，乘到布上就是影子）；pose 每帧都可能变，所以每帧重画这一张。
+// spec：{ u, feet, s, pose, flip }，u / feet 是影人根落在布贴图上的位置，flip 是水平镜像（影人转过身）。
+function figure(spec, L) {
+  const A = art(), g = L.fig.c, n = A.pw + 2 * A.PAD, m = A.ph + 2 * A.PAD;
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
-  g.fillStyle = '#fff'; g.fillRect(0, 0, A.pw + 2 * A.PAD, A.ph + 2 * A.PAD);
+  g.fillStyle = '#fff'; g.fillRect(0, 0, n, m);
   g.setTransform(A.K, 0, 0, A.K, A.PAD, A.PAD);
-  const M = solve({ x: SC.fig.u, y: SC.fig.feet, s: s || SC.fig.s, a: pose });
+  const M = solve({ x: spec.u, y: spec.feet, s: spec.s, a: spec.pose, flip: spec.flip });
   drawPuppet(g, M, { color: 1 });
   return M;
 }
-// 布的贴图：灯照亮的布，再乘上按几何光学投过来的影人（绕灯的垂足放大 m，半影宽 w）
-function clothTex(pose, o = {}) {
-  const A = art(), { K, pw, ph } = A, { k = 1, d = 0, blurK = 1, alpha = 1 } = o, M = figure(pose, o.s);
-  const x = SC.fig.x, m = mOf(x - d), w = (22 * (d - x)) / (D + x - d) * blurK;
+// 布的贴图：灯照亮的布，再逐个乘上按几何光学投过来的影人（各自绕灯的垂足放大 m、半影宽 w）。
+// specs 是一组影人，每个按自己的离布距离 x 采样半影，依次 multiply 到布上（多个影人互不重叠时即并集）。
+function clothTex(specs, o = {}) {
+  const A = art(), { K, pw, ph } = A, { k = 1, d = 0, blurK = 1, alpha = 1 } = o;
   const g = A.cl.c; g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
   g.setTransform(K, 0, 0, K, 0, 0); clothFill(g, UL, VL, k, [0, 0, SC.cloth.w, SC.cloth.h], { spread: 0.9, weaveAlpha: 0.24 });
-  if (alpha > 0) {
-    const a = A.acc.c, n = w * K < 0.75 ? 1 : 14, Lx = UL * K, Ly = VL * K;
+  const Ms = [];
+  for (let i = 0; i < specs.length; i++) {
+    const sp = specs[i], L = figLayer(i);
+    Ms.push(figure(sp, L));
+    if (alpha <= 0) continue;
+    const x = sp.x, m = mOf(x - d), w = (22 * (d - x)) / (D + x - d) * blurK;
+    const a = L.acc.c, n = w * K < 0.75 ? 1 : 14, Lx = UL * K, Ly = VL * K;
     a.setTransform(1, 0, 0, 1, 0, 0); a.globalCompositeOperation = 'source-over'; a.globalAlpha = 1; a.fillStyle = '#000'; a.fillRect(0, 0, pw + 2 * A.PAD, ph + 2 * A.PAD);
     a.globalCompositeOperation = 'lighter'; a.globalAlpha = 1 / n;
-    for (let i = 0; i < n; i++) {
-      const r = n === 1 ? 0 : (w * K / 2) * Math.sqrt((i + 0.5) / n), t = i * 2.39996;
+    for (let j = 0; j < n; j++) {
+      const r = n === 1 ? 0 : (w * K / 2) * Math.sqrt((j + 0.5) / n), t = j * 2.39996;
       a.setTransform(m, 0, 0, m, (Lx + A.PAD) * (1 - m) + r * Math.cos(t), (Ly + A.PAD) * (1 - m) + r * Math.sin(t));
-      a.drawImage(A.fig.cv, 0, 0);
+      a.drawImage(L.fig.cv, 0, 0);
     }
-    g.globalCompositeOperation = 'multiply'; g.globalAlpha = alpha; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(A.acc.cv, -A.PAD, -A.PAD);
+    g.globalCompositeOperation = 'multiply'; g.globalAlpha = alpha; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(L.acc.cv, -A.PAD, -A.PAD);
   }
-  return { tex: A.cl.cv, M };
+  return { tex: A.cl.cv, Ms };
 }
 
 // ---------- 艺人：侧身剪影 ----------
@@ -174,18 +185,25 @@ function hangLamp(c, V, t, k, L3) {
 }
 
 // ---------- 场景 ----------
-// 先画布和灯，返回 V、影人矩阵和签的着力点（世界），镜头文件再画艺人、签、手。
+// 先画布和灯，返回 V、每个影人的矩阵和签的着力点（世界），镜头文件再画艺人、签、手。
+// 不传 figs 时画原来那一个影人（SC.fig + o.pose），传 figs 时每个带自己的 x / u / feet / s / pose（可带 flip）。
 export function backstage(c, ctx, o = {}) {
-  const { pose = POSE_STAND, k = 1, cam = CAM } = o;
+  const { pose = POSE_STAND, k = 1, cam = CAM, figs } = o;
   const V = VIEW(cam), t = ctx.t, f = flame(t), L3 = [SC.lamp[0], SC.lamp[1] + f.dy, SC.lamp[2] + f.dx];
   c.fillStyle = C.night; c.fillRect(0, 0, W, H);
   box(c, V, [-1100, -30, -900], [160, 0, 700], 1, 1.1);
-  const { tex, M } = clothTex(pose, { k, s: SC.fig.s });
+  const specs = figs
+    ? figs.map(sp => ({ x: sp.x ?? SC.fig.x, u: sp.u, feet: sp.feet ?? SC.fig.feet, s: sp.s ?? SC.fig.s, pose: sp.pose ?? pose, flip: sp.flip }))
+    : [{ x: SC.fig.x, u: SC.fig.u, feet: SC.fig.feet, s: SC.fig.s, pose }];
+  const { tex, Ms } = clothTex(specs, { k });
   frameAt(c, V, 1, SC.cloth);
   axisPlane(c, V, 0, SC.cloth.left, SC.cloth.top, () => c.drawImage(tex, 0, 0, SC.cloth.w, SC.cloth.h));
   hangLamp(c, V, t, k, L3);
-  const A = rodAnchors(M), anchors = {};
-  for (const key of ['neck', 'handFront', 'handBack']) anchors[key] = at(SC.fig.x, A[key][0], A[key][1]);
-  return { V, M, anchors, lamp: L3 };
+  const out = specs.map((sp, i) => {
+    const A = rodAnchors(Ms[i]), anchors = {};
+    for (const key of ['neck', 'handFront', 'handBack']) anchors[key] = at(sp.x, A[key][0], A[key][1]);
+    return { M: Ms[i], anchors, spec: sp };
+  });
+  return { V, M: out[0].M, anchors: out[0].anchors, figs: out, lamp: L3 };
 }
 void TAU;
