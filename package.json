@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "《电影为什么叫电影：从黑龙江望奎皮影说起》纯代码短片的 POC。画面是 t 的纯函数，镜头表是唯一的数据源。",
+  "description": "《旧影照新屏：望奎皮影非遗数字化科普》的纯代码短片。镜头表 src/plan.js 是唯一的数据源，画面只由时间决定。",
   "scripts": {
     "dev": "node tools/serve.mjs",
     "build": "node tools/build.mjs",

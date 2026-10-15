@@ -5,10 +5,11 @@ import { reset, layer } from './engine/paint.js';
 import { Projector } from './engine/light.js';
 import { SEQS, CUTS, shotStatus } from './plan.js';
 import { drawA } from './shots/A-open.js';
+import { drawP } from './shots/P-light.js';
 import { drawB } from './shots/B-screen.js';
 import { drawSlate } from './shots/slate.js';
 
-const DRAW = { A: drawA, B: drawB };
+const DRAW = { A: drawA, P: drawP, B: drawB };
 
 export function compile(cut = 'poc') {
   let t = 0, shots = [];

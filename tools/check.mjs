@@ -27,7 +27,7 @@ for (const f of readdirSync(resolve(ROOT, 'src/shots')).filter(f => f.endsWith('
 
 const A = await openFilm('cut=poc');
 const { DUR, FPS } = A.info;
-const times = [0.5, 3.2, 6.2, 7.6, 8.4, 12.6, 16.4, 21.0, 24.9, 27.3, 30.0, 33.0, 36.5, 39.0, 42.0, 45.0, 48.0, 51.0, 54.0];
+const times = [0.5, 3.2, 6.2, 7.6, 8.4, 12.6, 16.4, 21.0, 24.9, 27.3, 33.2, 36.0, 40.0, 44.5, 48.0, 51.5, 55.5, 58.3, 63.0];
 // 1. 同一时刻：顺序画一遍，倒序再画一遍，再开一个冷页面画一遍
 const px = async (P, t) => P.page.evaluate(tt => __film.pixels(tt, 0.25), t);
 const fwd = []; for (const t of times) fwd.push(sha(await px(A, t)));
