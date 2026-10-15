@@ -96,6 +96,18 @@ function pin(c, L, p, u, o = {}) {
   }
 }
 
+// 引线：名字排成一列摆在空处，点回自己的点。细、短，接在名字靠点的那一侧，
+// 不压到字上，也不抢名字。a 跟着名字一起淡入。
+function lead(g, L, o, a) {
+  const ld = o.lead, gap = 9;
+  const ex = ld.align === 'right' ? ld.lx + gap : ld.lx - gap;
+  g.save();
+  g.globalAlpha = a * 0.5;
+  g.strokeStyle = rgba(C.bone, 0.6); g.lineWidth = L(1.1); g.lineCap = 'round';
+  g.beginPath(); g.moveTo(o.p[0], o.p[1]); g.lineTo(ex, ld.ly); g.stroke();
+  g.restore();
+}
+
 // ---------- S1 各地的皮影 ----------
 function drawS1(c, tau) {
   const d = DUR('S1');
@@ -103,11 +115,22 @@ function drawS1(c, tau) {
   drawMap(c, { land: ramp(tau, 0.0, 1.2, EASE.sine), outline: ramp(tau, 0.2, 1.4, EASE.sine) });
   drawMap(c, {
     land: 0, outline: 0, over: (g, L) => {
+      // 引线先画，点压在线头上；只在名字开始长出来时一起出现
+      PT.forEach((o, i) => {
+        if (!o.lead) return;
+        const t0 = PICK.first + PICK.step * i;
+        const u = ramp(tau, t0, t0 + 0.22, EASE.enter);
+        if (u <= 0.4) return;
+        lead(g, L, o, EASE.settle(clamp((u - 0.4) / 0.5)));
+      });
       PT.forEach((o, i) => {
         const t0 = PICK.first + PICK.step * i;
         const u = ramp(tau, t0, t0 + 0.22, EASE.enter);
         if (u <= 0) return;
-        pin(g, L, o.p, u, { name: o.n, dx: o.dx, dy: o.dy, align: o.align, nameColor: C.bone });
+        const name = o.lead
+          ? { dx: o.lead.lx - o.p[0], dy: o.lead.ly - o.p[1], align: o.lead.align }
+          : { dx: o.dx, dy: o.dy, align: o.align };
+        pin(g, L, o.p, u, { name: o.n, ...name, nameColor: C.bone });
       });
     },
   });

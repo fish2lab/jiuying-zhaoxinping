@@ -16,17 +16,31 @@ export const NE = { liao: RING_OF('辽宁省'), jilin: RING_OF('吉林省'), hei
 // 故事的中心：冀东。所有线从这里出去，S2 里北方的点也往这里收。
 export const EAST = CITY['冀东'];
 
-// 十二个点，按点亮的先后排。dx/dy 是名字相对点位的摆位（屏幕像素，不随镜头放大），
-// align 是名字贴在摆位的哪一边。南方的两派标 south，S2 里留在原处不动。
+// 十二个点，按点亮的先后排（顺序就是 S1 里点亮的顺序，别动）。
+// 大多数点：dx/dy 是名字相对点位的小偏移（画布单位），align 是名字贴在偏移的哪一边。
+// 冀东（唐山/乐亭/滦州）和辽南（辽南/复州/岫岩）两组原来各自贴着点位，六个名字挤成一团；
+// 这六个改用 LEAD：名字排成一竖列摆到旁边的空处，锚点是绝对画布坐标，每个名字一条短引线连回点位。
+// 南方的两派标 south，S2 里留在原处不动。
+const ORDER = ['陕西', '华县', '唐山', '乐亭', '滦州', '潮州', '台湾', '辽南', '复州', '岫岩', '龙江', '望奎'];
 const OFF = {
-  陕西: [-16, 9, 'right'], 华县: [16, 30, 'left'], 唐山: [-16, -14, 'right'], 乐亭: [18, -4, 'left'],
-  滦州: [4, -44, 'left'], 潮州: [-18, 8, 'right'], 台湾: [18, 8, 'left'], 辽南: [16, 36, 'left'],
-  复州: [-16, 32, 'right'], 岫岩: [16, -22, 'left'], 龙江: [16, 4, 'left'], 望奎: [16, -18, 'left'],
+  陕西: [-16, 9, 'right'], 华县: [16, 30, 'left'],
+  潮州: [-18, 8, 'right'], 台湾: [18, 8, 'left'], 龙江: [16, 4, 'left'], 望奎: [16, -18, 'left'],
+};
+// 一竖列三个名字。align 决定名字在锚点哪一边，引线从点位接到锚点这一侧。
+// 冀东那列摆在点的西边（河北方向的空处）；辽南那列摆进辽东半岛东南面黄海那片空处。
+const LEAD = {
+  唐山: { lx: 1018, ly: 318, align: 'right' },
+  乐亭: { lx: 1018, ly: 347, align: 'right' },
+  滦州: { lx: 1018, ly: 376, align: 'right' },
+  岫岩: { lx: 1202, ly: 372, align: 'left' },
+  辽南: { lx: 1202, ly: 400, align: 'left' },
+  复州: { lx: 1202, ly: 428, align: 'left' },
 };
 const SOUTH = ['潮州', '台湾'];
-export const PLACES = Object.keys(OFF).map(n => ({
-  n, p: CITY[n], dx: OFF[n][0], dy: OFF[n][1], align: OFF[n][2], ...(SOUTH.includes(n) ? { south: true } : {}),
-}));
+export const PLACES = ORDER.map(n => {
+  const base = { n, p: CITY[n], ...(SOUTH.includes(n) ? { south: true } : {}) };
+  return LEAD[n] ? { ...base, lead: LEAD[n] } : { ...base, dx: OFF[n][0], dy: OFF[n][1], align: OFF[n][2] };
+});
 
 // 三条通道。gateIdx 是这条路线上的哪一个点挂出口名。
 // map-data 里按关隘名（山海关/冷口/喜峰口）存，这里给成带「出」字的路线名，和分镜表一致。
