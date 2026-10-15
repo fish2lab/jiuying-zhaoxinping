@@ -1,4 +1,4 @@
-// 声音：全部用 WebAudio 现场合成，没有录音素材。播放器（AudioContext）和出片（OfflineAudioContext）走同一个 schedule，
+// 声音：全部用 WebAudio 现场合成，噪声用固定种子，不用录音素材。播放器（AudioContext）和出片（OfflineAudioContext）走同一个 schedule，
 // 听到的一样。噪声用固定种子生成，所以同一个 cue 每次出来的波形相同。
 //
 // 乐器按望奎皮影的伴奏来定：唢呐、大锣、堂鼓、梆子、四弦（拉弦）。片头那三个长音是向 2001 片头《查拉图斯特拉如是说》的

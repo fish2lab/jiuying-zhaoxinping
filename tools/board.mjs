@@ -31,7 +31,7 @@ for (const seq of SEQS) {
 }
 await close();
 // 关键帧（POC 版时刻），文档开头和「2001」一节引用
-const KEYS = { sunrise: 12.6, plate: 24.2, ying: 32.4, land: 36.8, title: 46.0, rod: 56.95, cursor: 57.05, self: 63.5, stacks: 75.5, toast: 90.0 };
+const KEYS = { title: 20.4, rod: 6.95, cursor: 7.5, land: 15.5, stacks: 32.0, toast: 48.2 };
 const P = await openFilm('cut=poc'); mkdirSync(resolve(ROOT, 'docs/key'), { recursive: true });
 for (const [k, t] of Object.entries(KEYS)) writeFileSync(resolve(ROOT, `docs/key/${k}.jpg`), Buffer.from((await P.page.evaluate(tt => __film.frame(tt, 0.5, 'image/jpeg', 0.86), t)).split(',')[1], 'base64'));
 await P.close();

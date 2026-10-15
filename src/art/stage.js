@@ -1,4 +1,4 @@
-// 亮子上的一台戏：布、影人、签。A4、A5、B0、B4 共用，保证几段之间灯位、布色、影人比例一致。
+// 亮子上的一台戏：布、影人、签。A0、A2、A3、B1 共用，保证几段之间灯位、布色、影人比例一致。
 import { clamp, lerp, EASE } from '../engine/time.js';
 import { C, W, H, rgba } from '../engine/tokens.js';
 import { cloth, flame, optics } from '../engine/light.js';

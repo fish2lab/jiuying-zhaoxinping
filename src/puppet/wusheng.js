@@ -98,7 +98,7 @@ const depth = k => (PARTS[k].parent ? 1 + depth(PARTS[k].parent) : 0);
 export const anchor = (M, part, p) => apply(M[part], p);
 export const rodAnchors = M => ({ neck: anchor(M, 'chest', RODS.neck), handFront: anchor(M, 'handFront', RODS.handFront), handBack: anchor(M, 'handBack', RODS.handBack) });
 
-// 欠驱动的摆：腿和飘带没有签，跟着身体的加速度晃。写成过去 1.2 秒加速度的阻尼加权和，t 的纯函数，不存帧间状态。
+// 欠驱动的摆：腿和飘带没有签，跟着身体的加速度晃。写成过去 1.2 秒加速度的阻尼加权和，只由 t 算出来，不存帧间状态。
 export function lag(track, t, { f = 1.1, z = 0.28, gain = 1, span = 1.2, n = 30 } = {}) {
   const w = TAU * f, wd = w * Math.sqrt(1 - z * z), dt = span / n, h = 1 / 60;
   let s = 0;

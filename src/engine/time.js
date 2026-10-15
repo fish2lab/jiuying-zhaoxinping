@@ -1,4 +1,4 @@
-// 时间、缓动、确定性噪声。全片每一帧只由 t 决定，这里的函数都是纯函数，不读时钟、不用 Math.random。
+// 时间、缓动、确定性噪声。画面只由 t 决定：不读时钟、不用 Math.random，同一个 t 画出来像素一样。
 
 export const TAU = Math.PI * 2;
 export const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x);

@@ -1,9 +1,10 @@
 // 时间线：把镜头表按剪辑版本排好，给出 renderAt(c, t)。播放器、出片、联系表、检查脚本都只调这一个函数。
+// 第 0 帧是纯黑（A0 起手）且片尾暗回纯黑，首尾同一个像素，可以在展位上无缝循环。
 import { W, H, FPS } from './engine/tokens.js';
 import { reset, layer } from './engine/paint.js';
 import { Projector } from './engine/light.js';
 import { SEQS, CUTS } from './plan.js';
-import { drawA } from './shots/A-jing.js';
+import { drawA } from './shots/A-open.js';
 import { drawB } from './shots/B-screen.js';
 import { drawSlate } from './shots/slate.js';
 
@@ -38,7 +39,7 @@ function pool(pw, ph) {
 export function renderAt(film, c, t, scale = 1) {
   const { e, s, tau, tShot } = locate(film, t), pw = Math.round(W * scale), ph = Math.round(H * scale), { P, scratch } = pool(pw, ph);
   reset(c); c.fillStyle = '#000'; c.fillRect(0, 0, pw, ph); c.setTransform(scale, 0, 0, scale, 0, 0);
-  const ctx = { scale, P, scratch, t, dur: film.DUR, thumb: (tt, w, h) => thumb(film, tt, w, h) };
+  const ctx = { scale, P, scratch, t, dur: film.DUR };
   const draw = e.seq.status === 'poc' && DRAW[e.seq.id];
   try {
     c.save();
@@ -49,18 +50,6 @@ export function renderAt(film, c, t, scale = 1) {
   }
   reset(c);
   return { seq: e.seq.id, shot: s.shot.id };
-}
-
-// 片中引用自己的画面（B2 联系表）：按 POC 版的时刻画，缩略图缓存
-const thumbs = new Map();
-let pocFilm = null;
-function thumb(film, t, w, h) {
-  const k = `${t}|${w}`;
-  if (!thumbs.has(k)) {
-    pocFilm = pocFilm || compile('poc');
-    const L = layer(w * 2, h * 2); renderAt(pocFilm, L.c, t, (w * 2) / W); thumbs.set(k, L.cv);
-  }
-  return thumbs.get(k);
 }
 
 // 全片的声音事件：[绝对秒, 乐器, 参数]

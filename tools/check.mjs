@@ -1,5 +1,5 @@
 // 验收脚本：不测覆盖率，只查这类片子真会出的四种错。
-//   1. 纯函数：同一个 t 不管先画哪帧、缓存冷热，像素一模一样
+//   1. 同一时刻：同一个 t 不管先画哪帧、缓存冷热，像素一模一样
 //   2. 交接：2001 式硬切那一刀，签的几何和光标的几何对得上（比数，不靠眼睛）
 //   3. 接缝：POC 版 A→B 接得上；片尾的黑和片头的黑一样，可以无缝循环
 //   4. 字幕：镜头文件里引用的每一个字幕键，镜头表里都有
@@ -26,27 +26,29 @@ for (const f of readdirSync(resolve(ROOT, 'src/shots')).filter(f => f.endsWith('
 
 const A = await openFilm('cut=poc');
 const { DUR, FPS } = A.info;
-const times = [0.5, 6.2, 9.9, 12.3, 18.4, 21.0, 27.7, 31.3, 36.0, 40.1, 45.5, 51.9, 55.0, 57.5, 63.0, 72.0, 80.0, 86.0, 92.0];
-// 1. 纯函数：顺序画一遍，倒序再画一遍，再开一个冷页面画一遍
+const times = [0.5, 3.2, 6.2, 7.6, 8.4, 12.6, 16.4, 21.0, 24.9, 27.3, 33.0, 36.5, 40.0, 44.0, 48.5, 52.0, 56.0, 60.0, 63.0];
+// 1. 同一时刻：顺序画一遍，倒序再画一遍，再开一个冷页面画一遍
 const px = async (P, t) => P.page.evaluate(tt => __film.pixels(tt, 0.25), t);
 const fwd = []; for (const t of times) fwd.push(sha(await px(A, t)));
 const rev = []; for (const t of [...times].reverse()) rev.unshift(sha(await px(A, t)));
 const B = await openFilm('cut=poc'), cold = []; for (const t of [...times].sort(() => 0).reverse()) cold.unshift(sha(await px(B, t)));
 const bad = times.filter((t, i) => fwd[i] !== rev[i] || fwd[i] !== cold[i]);
-ok(!bad.length, `纯函数：${times.length} 个时刻，顺序/倒序/冷启动像素一致${bad.length ? '；不一致：' + bad.join(', ') : ''}`);
+ok(!bad.length, `同一时刻：${times.length} 个时刻，顺序/倒序/冷启动像素一致${bad.length ? '；不一致：' + bad.join(', ') : ''}`);
 await B.close();
 
 // 2. 交接：签在切点前一瞬 vs 光标第一帧
-const h = await A.page.evaluate(async () => { const m = await import('/src/shots/B-screen.js'); const r = m.handoffB.rodAtCut(), c = m.handoffB.cursor; return { r, c }; });
+const h = await A.page.evaluate(async () => { const m = await import('/src/shots/A-open.js'); const r = m.handoff.rodAtCut(), c = m.handoff.cursor; return { r, c }; });
 const mid = [(h.r.top[0] + h.r.foot[0]) / 2, (h.r.top[1] + h.r.foot[1]) / 2], len = Math.hypot(h.r.foot[0] - h.r.top[0], h.r.foot[1] - h.r.top[1]);
 const ang = Math.abs(Math.atan2(h.r.foot[0] - h.r.top[0], h.r.foot[1] - h.r.top[1])) % Math.PI;
 const tilt = Math.min(ang, Math.PI - ang) * 180 / Math.PI;
 ok(Math.hypot(mid[0] - h.c.x, mid[1] - h.c.y) < 2 && Math.abs(len - h.c.len) < 2 && tilt < 0.5, `签→光标：中点差 ${Math.hypot(mid[0] - h.c.x, mid[1] - h.c.y).toFixed(2)} px，长度差 ${Math.abs(len - h.c.len).toFixed(2)} px，倾角 ${tilt.toFixed(2)}°`);
 
-// 3. 接缝
-const seqB = A.info.shots.find(s => s.seq === 'B').start, f = 1 / FPS;
-const ab = diff(await px(A, seqB - f), await px(A, seqB));
-ok(ab.mean < 3 && ab.big < 0.01, `A→B 接缝：平均差 ${ab.mean.toFixed(2)}，明显变化的像素 ${(ab.big * 100).toFixed(2)}%`);
+// 3. 接缝：影人贴上亮子之后是静止的，片名那一镜的第一帧不能跳。
+// 灯焰和呼吸每帧都在动，所以拿同一镜内相邻两帧的差当尺子，接缝不该比它大一截。
+const g = await A.page.evaluate(async () => { const m = await import('/src/shots/A-open.js'); return m.handoff.titleAt; });
+const f = 1 / FPS, land = diff(await px(A, g - f), await px(A, g)), idle = diff(await px(A, g + 1.0), await px(A, g + 1.0 + f));
+ok(land.mean < 1.6 * idle.mean + 0.5, `贴布→片名接缝：平均差 ${land.mean.toFixed(2)}（镜内普通相邻帧 ${idle.mean.toFixed(2)}）`);
+// 首尾：片尾暗回的那片黑和片头第 0 帧是同一个像素，展位上可以无缝循环
 const loop = diff(await px(A, DUR - f / 2), await px(A, 0));
 ok(loop.mean < 1, `片尾→片头循环：平均差 ${loop.mean.toFixed(2)}`);
 
