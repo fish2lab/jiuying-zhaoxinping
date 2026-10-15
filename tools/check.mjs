@@ -1,8 +1,9 @@
-// 验收脚本：不测覆盖率，只查这类片子真会出的四种错。
+// 验收脚本：不测覆盖率，只查这类片子真会出的几种错。
 //   1. 同一时刻：同一个 t 不管先画哪帧、缓存冷热，像素一模一样
 //   2. 交接：2001 式硬切那一刀，签的几何和光标的几何对得上（比数，不靠眼睛）
-//   3. 接缝：POC 版 A→B 接得上；片尾的黑和片头的黑一样，可以无缝循环
-//   4. 字幕：镜头文件里引用的每一个字幕键，镜头表里都有
+//   3. 接缝：影人贴上亮子之后是静止的，片名那一镜的第一帧不能跳
+//   4. 起手：第 0 帧是纯黑（片尾那句「暗回片头的黑」要落回这个像素，B4 做完才能比）
+//   5. 字幕：镜头文件里引用的每一个字幕键，镜头表里都有
 // node tools/check.mjs   失败时退出码 1
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -15,7 +16,7 @@ const ok = (cond, msg) => { console.log(`${cond ? '  ok ' : 'FAIL '} ${msg}`); i
 const sha = a => createHash('sha1').update(Buffer.from(a)).digest('hex').slice(0, 12);
 const diff = (a, b) => { let s = 0, n = 0, big = 0; for (let i = 0; i < a.length; i += 4) { const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3; s += d; n++; if (d > 24) big++; } return { mean: s / n, big: big / n }; };
 
-// 4. 字幕键（静态检查，不开浏览器）
+// 5. 字幕键（静态检查，不开浏览器）
 for (const f of readdirSync(resolve(ROOT, 'src/shots')).filter(f => f.endsWith('.js'))) {
   const src = readFileSync(resolve(ROOT, 'src/shots', f), 'utf8'), seqId = (src.match(/seqById\('(\w+)'\)/) || [])[1];
   if (!seqId) continue;
@@ -26,7 +27,7 @@ for (const f of readdirSync(resolve(ROOT, 'src/shots')).filter(f => f.endsWith('
 
 const A = await openFilm('cut=poc');
 const { DUR, FPS } = A.info;
-const times = [0.5, 3.2, 6.2, 7.6, 8.4, 12.6, 16.4, 21.0, 24.9, 27.3, 33.0, 36.5, 40.0, 44.0, 48.5, 52.0, 56.0, 60.0, 63.0];
+const times = [0.5, 3.2, 6.2, 7.6, 8.4, 12.6, 16.4, 21.0, 24.9, 27.3, 30.0, 33.0, 36.5, 39.0, 42.0, 45.0, 48.0, 51.0, 54.0];
 // 1. 同一时刻：顺序画一遍，倒序再画一遍，再开一个冷页面画一遍
 const px = async (P, t) => P.page.evaluate(tt => __film.pixels(tt, 0.25), t);
 const fwd = []; for (const t of times) fwd.push(sha(await px(A, t)));
@@ -48,9 +49,12 @@ ok(Math.hypot(mid[0] - h.c.x, mid[1] - h.c.y) < 2 && Math.abs(len - h.c.len) < 2
 const g = await A.page.evaluate(async () => { const m = await import('/src/shots/A-open.js'); return m.handoff.titleAt; });
 const f = 1 / FPS, land = diff(await px(A, g - f), await px(A, g)), idle = diff(await px(A, g + 1.0), await px(A, g + 1.0 + f));
 ok(land.mean < 1.6 * idle.mean + 0.5, `贴布→片名接缝：平均差 ${land.mean.toFixed(2)}（镜内普通相邻帧 ${idle.mean.toFixed(2)}）`);
-// 首尾：片尾暗回的那片黑和片头第 0 帧是同一个像素，展位上可以无缝循环
-const loop = diff(await px(A, DUR - f / 2), await px(A, 0));
-ok(loop.mean < 1, `片尾→片头循环：平均差 ${loop.mean.toFixed(2)}`);
+// 4. 起手必须是纯黑：片尾那一镜做完之后要比「末帧 = 第 0 帧」，
+//    现在末镜还没做，先守着第 0 帧本身（有人往 A0 前面加镜头这条就会红）
+const first = await px(A, 0);
+let lo = 255, hi = 0; for (let i = 0; i < first.length; i += 4) for (let k = 0; k < 3; k++) { const v = first[i + k]; if (v < lo) lo = v; if (v > hi) hi = v; }
+ok(hi - lo === 0, `第 0 帧纯黑：通道最大差 ${hi - lo}`);
+void DUR;
 
 ok(!A.errors.length, `页面无报错${A.errors.length ? '：\n' + [...new Set(A.errors)].join('\n') : ''}`);
 await A.close();

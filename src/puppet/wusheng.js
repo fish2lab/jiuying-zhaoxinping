@@ -127,7 +127,7 @@ function grainPattern(g) {
 }
 
 export function drawPuppet(g, M, o = {}) {
-  const { alpha = 1, t = 0, ribbon = 0, color = 1, cup = false } = o;
+  const { alpha = 1, t = 0, ribbon = 0, color = 1, extra = null } = o;
   if (alpha <= 0) return;
   g.save(); g.globalCompositeOperation = 'multiply'; g.globalAlpha = alpha; g.lineJoin = 'round'; g.lineCap = 'round';
   const pat = grainPattern(g);
@@ -158,14 +158,8 @@ export function drawPuppet(g, M, o = {}) {
   const rb = []; for (let i = 0; i <= 14; i++) { const u = i / 14; rb.push([RIBBON.root[0] + 30 * u + ribbon * 70 * u * u, RIBBON.root[1] + RIBBON.len * u]); }
   g.fillStyle = C.black; g.fill(addPoly(new Path2D(), strokeOutline(rb, u => 16 - 8 * u)));
   g.restore();
-  // 道具：酒杯，攥在前手里（第尾段对饮用）
-  if (cup) {
-    g.save(); g.transform(...M.handFront);
-    const [hx, hy] = PARTS.handFront.pivot, cp = [[hx - 30, hy + 6], [hx + 8, hy + 6], [hx + 2, hy + 34], [hx - 6, hy + 38], [hx - 6, hy + 48], [hx + 4, hy + 52], [hx - 26, hy + 52], [hx - 16, hy + 48], [hx - 16, hy + 38], [hx - 24, hy + 34]];
-    const P = addPoly(new Path2D(), cp); addPoly(P, circle(hx - 11, hy + 20, 6, 12));
-    g.fillStyle = C.yellow; g.fill(P, 'evenodd'); g.strokeStyle = C.black; g.lineWidth = 3; g.stroke(addPoly(new Path2D(), cp));
-    g.restore();
-  }
+  // o.extra 是攥在前手里的小道具，形状由调用方给（o.extra(手部矩阵)）
+  if (extra) { g.save(); g.transform(...M.handFront); extra(g, PARTS.handFront.pivot); g.restore(); }
   g.restore();
 }
 function drawFace(g) {

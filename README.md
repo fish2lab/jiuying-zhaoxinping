@@ -17,7 +17,7 @@
 | `src/engine/` | 时间与缓动 token、设计 token、光学投影、镜头、声音合成 |
 | `src/puppet/` | 武生的部件表、镂空生成 |
 | `src/art/` | 亮子舞台（灯位、站位、签） |
-| `src/shots/` | 已施工的段（A 序、B 屏与对影）和场记板 |
+| `src/shots/` | 已施工的段（A 序、B 段第一镜）和场记板 |
 | `tools/` | 本地服务器、抽帧、验收、分镜表、出片、构建、字体裁剪 |
 
 字体：霞鹜文楷（SIL OFL 1.1，见 `fonts/LXGWWenKai-OFL.txt`），按片中用到的字裁剪。代码 MIT。

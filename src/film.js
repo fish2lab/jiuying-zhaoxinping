@@ -3,7 +3,7 @@
 import { W, H, FPS } from './engine/tokens.js';
 import { reset, layer } from './engine/paint.js';
 import { Projector } from './engine/light.js';
-import { SEQS, CUTS } from './plan.js';
+import { SEQS, CUTS, shotStatus } from './plan.js';
 import { drawA } from './shots/A-open.js';
 import { drawB } from './shots/B-screen.js';
 import { drawSlate } from './shots/slate.js';
@@ -11,14 +11,17 @@ import { drawSlate } from './shots/slate.js';
 const DRAW = { A: drawA, B: drawB };
 
 export function compile(cut = 'poc') {
-  let t = 0;
+  let t = 0, shots = [];
   const T = (CUTS[cut] || cut.split(',')).map(id => {
-    const seq = SEQS.find(s => s.id === id), dur = seq.shots.reduce((a, s) => a + s.dur, 0);
-    const r = { seq, start: t, dur, shots: [] }; let u = t;
-    for (const s of seq.shots) { r.shots.push({ shot: s, start: u }); u += s.dur; }
-    t += dur; return r;
-  });
-  return { cut, T, DUR: t, FPS, shots: T.flatMap(x => x.shots.map(s => ({ id: s.shot.id, seq: x.seq.id, start: s.start, dur: s.shot.dur, status: x.seq.status, beat: s.shot.beat }))) };
+    const seq = SEQS.find(s => s.id === id);
+    // poc 只放已施工的镜头；full 全放。段和镜都可以标已施工
+    const use = seq.shots.filter(s => cut !== 'poc' || shotStatus(seq, s) === 'poc');
+    if (!use.length) return null;
+    const r = { seq, start: t, dur: use.reduce((a, s) => a + s.dur, 0), shots: [] }; let u = t;
+    for (const s of use) { r.shots.push({ shot: s, start: u, status: shotStatus(seq, s) }); u += s.dur; }
+    t += r.dur; return r;
+  }).filter(Boolean);
+  return { cut, T, DUR: t, FPS, shots: T.flatMap(x => x.shots.map(s => ({ id: s.shot.id, seq: x.seq.id, start: s.start, dur: s.shot.dur, status: s.status, beat: s.shot.beat }))) };
 }
 
 export function locate(film, t) {
@@ -40,7 +43,7 @@ export function renderAt(film, c, t, scale = 1) {
   const { e, s, tau, tShot } = locate(film, t), pw = Math.round(W * scale), ph = Math.round(H * scale), { P, scratch } = pool(pw, ph);
   reset(c); c.fillStyle = '#000'; c.fillRect(0, 0, pw, ph); c.setTransform(scale, 0, 0, scale, 0, 0);
   const ctx = { scale, P, scratch, t, dur: film.DUR };
-  const draw = e.seq.status === 'poc' && DRAW[e.seq.id];
+  const draw = s.status === 'poc' && DRAW[e.seq.id];
   try {
     c.save();
     if (draw) draw(c, tau, ctx); else drawSlate(c, e.seq, s.shot, tShot / s.shot.dur, tShot);

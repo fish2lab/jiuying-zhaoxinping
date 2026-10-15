@@ -35,7 +35,7 @@ export function rod(c, top, foot, o = {}) {
 // o.rods 是三根签的显示程度或自定义端点，o.dy 是整台的竖向位移（镜头上摇时用）
 // 待机的小动作（灯焰、呼吸、飘带）按全片时间 ctx.t 走，段与段相接时不会跳。
 export function stage(c, ctx, o = {}) {
-  const t = ctx.t, { pose: pose0 = POSE_STAND, d = 0, k = 1, alpha = 1, root = STAND, rods = {}, dy = 0, cup = false, ribbon: rib = 0, legs = 0, colorAmt = 1 } = o;
+  const t = ctx.t, { pose: pose0 = POSE_STAND, d = 0, k = 1, alpha = 1, root = STAND, rods = {}, dy = 0, extra = null, ribbon: rib = 0, legs = 0, colorAmt = 1 } = o;
   const pose = { ...pose0, chest: (pose0.chest || 0) + 0.012 * Math.sin(t * 0.9) }, ribbon = rib + 0.15 * Math.sin(t * 1.3);
   const f = flame(t), L = { x: LAMP.x + f.dx, y: LAMP.y + f.dy + dy };
   cloth(c, L.x, L.y, k * f.k, [0, 0, W, H], { spread: 1.15 });
@@ -43,7 +43,7 @@ export function stage(c, ctx, o = {}) {
   const M = solve({ x: root.x, y: root.y + dy, s: root.s, a: { ...pose, legFront: (pose.legFront || 0) + legs, legBack: (pose.legBack || 0) - legs * 0.8 } });
   if (alpha > 0) {
     const g = ctx.P.begin(ctx.scale);
-    drawPuppet(g, M, { alpha, t, ribbon, color: colorAmt, cup });
+    drawPuppet(g, M, { alpha, t, ribbon, color: colorAmt, extra });
     ctx.P.project(c, { lx: L.x, ly: L.y, m, w, scale: ctx.scale, alpha: clamp(k * 1.2) });
   }
   const A = rodAnchors(M), out = {};
