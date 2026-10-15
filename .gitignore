@@ -2,3 +2,4 @@ node_modules/
 out/
 fonts/LXGWWenKai-Regular.ttf
 .DS_Store
+docs/plan/*.pdf
