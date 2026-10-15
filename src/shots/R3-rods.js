@@ -140,7 +140,7 @@ function drawR3b(c, ctx, tau) {
 // 各攥着自己那个影人的签，指头一动，影人跟着动。镜头慢慢推到手上。唱的时候头轻轻点。
 const R3D_CAM0 = { yaw: Math.PI - 0.80, pitch: 0.46, z: 0.98, at: [-120, 472, 0] };
 // 推到头要同时收住两位艺人和两个影人，所以终点比单影人那版退了一档、往右偏一点
-const R3D_CAM1 = { yaw: Math.PI - 0.84, pitch: 0.42, z: 1.28, at: [-72, 476, 0] };
+const R3D_CAM1 = { yaw: Math.PI - 0.84, pitch: 0.42, z: 1.06, at: [-96, 486, 0] };
 // 布上两个影人：u 小的落在屏右、u 大的落在屏左；flip 让其中一个转过身，两个面对面（不是各演各的）
 const R3D_FIGS = [
   { x: -6, u: 110, feet: 440, s: 0.32, flip: true },   // 屏右那个，朝左
@@ -148,8 +148,8 @@ const R3D_FIGS = [
 ];
 // 布后两位艺人，各站在自己那个影人的正后方（同一条 z），两只手攥着那个影人的签
 const R3D_PERF = [
-  { foot: [-360, 0, -230], puppet: 0 },                // 管屏右那个
-  { foot: [-360, 0, 230], puppet: 1 },                 // 管屏左那个
+  { foot: [-200, 0, -230], puppet: 0 },                // 管屏右那个
+  { foot: [-200, 0, 230], puppet: 1 },                 // 管屏左那个
 ];
 function drawR3d(c, ctx, tau) {
   const u = tau - T.R3d, t = ctx.t, dur = SEQ.shots[2].dur;
@@ -166,7 +166,7 @@ function drawR3d(c, ctx, tau) {
   const { V, figs: back, lamp } = backstage(c, ctx, { figs: R3D_FIGS.map((f, i) => ({ ...f, pose: poses[i] })), k, cam });
   // 两位艺人各攥自己那个影人的签，手跟着影人的动作一起动；候场的签攥在下面那只手里
   R3D_PERF.forEach((pf, i) => {
-    const hands = [[-150, 420 + 24 * g2, 0], [-160, 340 + 46 * g1, 0]];
+    const hands = [[-110, 420 + 24 * g2, 0], [-118, 340 + 46 * g1, 0]];
     const P = performer(c, V, { foot: pf.foot, fwd: [1, 0, 0], h: 560, lean: 0.16, stoop: 0.12, hands, curl: curls[i], lamp, nod: 0.05 * Math.sin(t * 3.1 + i) });
     const A = back[pf.puppet].anchors, [h0, h1] = P.hands;
     rod3(c, V, A.neck, h0); rod3(c, V, A.handFront, h1); rod3(c, V, A.handBack, h1);

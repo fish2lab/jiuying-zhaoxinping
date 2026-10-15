@@ -33,12 +33,16 @@ function drawZ1(c, ctx, tau) {
 }
 
 // ---------- Z2 交到下一双手里 ----------
-// 同一个后台场景（src/art/backstage.js）。老艺人侧身站在布后，正操着影人；年轻的一位从右边走进来，
-// 两人面对面，三根签从老手里递到新手里；接过来以后新手指头一动，布上的影人动了一下。不喊口号，只拍这一下。
-const Z2_CAM = { yaw: Math.PI - 0.80, pitch: 0.20, z: 1.28, at: [-220, 500, -240] };
-const PX = -250;                                                         // 两人站的那块竖直平面
-const OLD = { foot: [PX, 0, -30], fwd: [0, 0, -1] };                     // 老艺人：脸朝右（朝新人）
-const YOUNG0 = [PX, 0, -1150], YOUNG1 = [PX, 0, -480];                     // 新人：从画外走到老人对面
+// 同一个后台场景（src/art/backstage.js）。老艺人站在影人正后方操着它；年轻的一位从布的左边走进来，
+// 在他身旁站定，三根签从老手里递到新手里；接过来以后新手指头一动，布上的影人动了一下。不喊口号，只拍这一下。
+//
+// 两个人的朝向都是 fwd = +x：面朝布，两只脚指向布。后台的人站着干活就是这个朝向，
+// 手在身前、签往前伸到布上。原来这一镜让两人面对面（fwd = ∓z），等于背对着自己操的那个影人
+// （影人在 z = 0，老艺人面朝 −z），签是从背后绕过去的——和 R3d 对同一件事给了相反的答案。
+const Z2_CAM = { yaw: Math.PI - 0.80, pitch: 0.42, z: 1.14, at: [-150, 470, -110] };
+const PX = -200;                                                         // 两人站的那块竖直平面（灯和布之间）
+const OLD = { foot: [PX, 0, 0], fwd: [1, 0, 0] };                        // 老艺人：站在影人正后方，面朝布
+const YOUNG0 = [PX, 0, -1050], YOUNG1 = [PX, 0, -250];                   // 新人：从布的左边走进来，在老人身旁站定
 const mix3 = (a, b, u) => a.map((v, i) => lerp(v, b[i], u));
 function drawZ2(c, ctx, tau) {
   const u = tau - T.Z2, t = ctx.t, dur = SEQ.shots[1].dur;
@@ -50,16 +54,20 @@ function drawZ2(c, ctx, tau) {
     handFront: POSE_STAND.handFront + 0.22 * flick, head: POSE_STAND.head - 0.22 * flick };
   const k = ramp(u, 0, 1.0, EASE.sine);
   const { V, anchors: A, lamp } = backstage(c, ctx, { pose, k, cam: Z2_CAM });
-  // 交接点：两人之间
-  const MEET = [[PX, 420, -240], [PX, 370, -260]];
-  const OPER = [[PX, 410, -170], [PX, 360, -180]], REST = [[PX, 300, -100], [PX, 260, -110]];
+  // 老人的手：先在影人跟前攥着签（OPER），交接时往身旁的新人递出去（MEET），松手后收回来（REST）。
+  // 手的目标是世界点，performer 按 fwd 换算成身前的距离，所以这里的 x 要真的比脚下那块平面靠前。
+  const OPER = [[-96, 424, -14], [-104, 366, -26]];
+  const MEET = [[-118, 418, -196], [-124, 372, -212]];
+  const REST = [[-140, 352, -62], [-150, 302, -74]];
   const oldHands = [0, 1].map(i => mix3(mix3(OPER[i], MEET[i], reach), REST[i], back));
-  const yf = mix3(YOUNG0, YOUNG1, walk), side = [[PX, 290, yf[2] + 40], [PX, 270, yf[2] + 60]];
-  const NEWH = [[PX, 425, -260], [PX, 372, -280]];
+  const yf = mix3(YOUNG0, YOUNG1, walk);
+  // 新人的手：走路时垂在身侧，站定后伸过来接
+  const side = [[PX + 6, 300, yf[2] + 30], [PX + 2, 268, yf[2] + 44]];
+  const NEWH = [[-128, 408, -226], [-134, 360, -240]];
   const newHands = [0, 1].map(i => { const h = mix3(side[i], NEWH[i], reach); return [h[0], h[1] + (i ? 30 : 12) * flick, h[2]]; });
   const step = walk > 0 && walk < 1 ? Math.sin(u * 5.2) * Math.sin(Math.PI * walk) : 0;
   const Po = performer(c, V, { ...OLD, h: 545, lean: 0.24, stoop: 0.22, hands: oldHands, curl: [0, 0], lamp });
-  const Py = performer(c, V, { foot: yf, fwd: [0, 0, 1], h: 575, lean: 0.08, stoop: 0.04, hands: newHands, curl: [flick, flick], stride: step * 0.8, lamp });
+  const Py = performer(c, V, { foot: yf, fwd: [1, 0, 0], h: 575, lean: 0.08, stoop: 0.04, hands: newHands, curl: [flick, flick], stride: step * 0.8, lamp });
   // 三根签：先在老人手里，交接时签尾从老手走到新手
   const grips = [0, 1].map(i => mix3(Po.hands[i], Py.hands[i], give));
   rod3(c, V, A.neck, grips[0]); rod3(c, V, A.handFront, grips[1]); rod3(c, V, A.handBack, grips[1]);
