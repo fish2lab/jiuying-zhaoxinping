@@ -136,30 +136,42 @@ function drawR3b(c, ctx, tau) {
 }
 
 // ---------- R3d 一口两手 ----------
-// 翻到幕后：吊灯在上，布上的影人在演；一位艺人侧身站在布后，两只手攥着签，指头一动，影人跟着动。
-// 镜头慢慢推到手上。唱的时候头轻轻点。
-const R3D_CAM0 = { yaw: Math.PI - 0.80, pitch: 0.20, z: 1.02, at: [-200, 470, -110] };
-const R3D_CAM1 = { yaw: Math.PI - 0.84, pitch: 0.18, z: 1.55, at: [-130, 450, -80] };
-const R3D_FOOT = [-380, 0, -130];
+// 翻到幕后：吊灯在上，布上两个影人一左一右、面对面地演；布后两位艺人（上线、下线），
+// 各攥着自己那个影人的签，指头一动，影人跟着动。镜头慢慢推到手上。唱的时候头轻轻点。
+const R3D_CAM0 = { yaw: Math.PI - 0.80, pitch: 0.20, z: 1.02, at: [-200, 470, 0] };
+const R3D_CAM1 = { yaw: Math.PI - 0.84, pitch: 0.18, z: 1.55, at: [-130, 450, 0] };
+// 布上两个影人：u 小的落在屏右、u 大的落在屏左；flip 让其中一个转过身，两个面对面（不是各演各的）
+const R3D_FIGS = [
+  { x: -6, u: 110, feet: 440, s: 0.32, flip: true },   // 屏右那个，朝左
+  { x: -6, u: 570, feet: 440, s: 0.32 },               // 屏左那个，朝右
+];
+// 布后两位艺人，各站在自己那个影人的正后方（同一条 z），两只手攥着那个影人的签
+const R3D_PERF = [
+  { foot: [-360, 0, -230], puppet: 0 },                // 管屏右那个
+  { foot: [-360, 0, 230], puppet: 1 },                 // 管屏左那个
+];
 function drawR3d(c, ctx, tau) {
   const u = tau - T.R3d, t = ctx.t, dur = SEQ.shots[2].dur;
-  // 影人在演：前手抬起落回、头偏、胸起伏。按全片时间走，段与段相接不跳。
+  // 两个影人各摆各的：相位错开，看着像对着演，不是同一个动作复制两份。按全片时间走，段与段相接不跳。
   const g1 = 0.5 + 0.5 * Math.sin(t * 1.15), g2 = 0.5 + 0.5 * Math.sin(t * 1.7 + 1.2);
-  const pose = { ...POSE_STAND,
-    armFrontU: POSE_STAND.armFrontU + 0.60 * g1, armFrontF: POSE_STAND.armFrontF - 0.32 * g1,
-    handFront: POSE_STAND.handFront + 0.26 * g1, head: POSE_STAND.head - 0.20 * g2,
-    chest: POSE_STAND.chest + 0.05 * Math.sin(t * 1.3), legFront: POSE_STAND.legFront + 0.12 * g2 };
+  const g3 = 0.5 + 0.5 * Math.sin(t * 1.30 + 2.1), g4 = 0.5 + 0.5 * Math.sin(t * 1.85 + 0.4);
+  const poseOf = (a, b) => ({ ...POSE_STAND,
+    armFrontU: POSE_STAND.armFrontU + 0.60 * a, armFrontF: POSE_STAND.armFrontF - 0.32 * a,
+    handFront: POSE_STAND.handFront + 0.26 * a, head: POSE_STAND.head - 0.20 * b,
+    chest: POSE_STAND.chest + 0.05 * Math.sin(t * 1.3), legFront: POSE_STAND.legFront + 0.12 * b });
+  const poses = [poseOf(g1, g2), poseOf(g3, g4)], curls = [[g2, g1], [g4, g3]];
   const k = ramp(u, 0, 1.2, EASE.sine);
   const cam = mixCam(R3D_CAM0, R3D_CAM1, ramp(u, 0, dur, EASE.draw));
-  const { V, anchors: A, lamp } = backstage(c, ctx, { pose, k, cam });
-  // 两只手：上面那只攥着脖子那根签，下面那只攥着两只手的签和一把候场的签；手跟着影人的动作一起动
-  const hands = [[-150, 420 + 24 * g2, -110], [-160, 340 + 46 * g1, -140]];
-  const P = performer(c, V, { foot: R3D_FOOT, fwd: [1, 0, 0], h: 560, lean: 0.16, stoop: 0.12, hands, curl: [g2, g1], lamp, nod: 0.05 * Math.sin(t * 3.1) });
-  const [h0, h1] = P.hands;
-  rod3(c, V, A.neck, h0); rod3(c, V, A.handFront, h1); rod3(c, V, A.handBack, h1);
-  // 候场的签：从下面那只手里往前上方散开，签头悬着，不接到影人身上
-  for (let i = 0; i < 4; i++) rod3(c, V, [h1[0] + 120 + 14 * i, h1[1] + 150 + 26 * i + 6 * Math.sin(t * 1.6 + i), h1[2] - 60 + 34 * i], h1, { alpha: 0.85 });
-  P.drawHands();
+  const { V, figs: back, lamp } = backstage(c, ctx, { figs: R3D_FIGS.map((f, i) => ({ ...f, pose: poses[i] })), k, cam });
+  // 两位艺人各攥自己那个影人的签，手跟着影人的动作一起动；候场的签攥在下面那只手里
+  R3D_PERF.forEach((pf, i) => {
+    const hands = [[-150, 420 + 24 * g2, 0], [-160, 340 + 46 * g1, 0]];
+    const P = performer(c, V, { foot: pf.foot, fwd: [1, 0, 0], h: 560, lean: 0.16, stoop: 0.12, hands, curl: curls[i], lamp, nod: 0.05 * Math.sin(t * 3.1 + i) });
+    const A = back[pf.puppet].anchors, [h0, h1] = P.hands;
+    rod3(c, V, A.neck, h0); rod3(c, V, A.handFront, h1); rod3(c, V, A.handBack, h1);
+    for (let j = 0; j < 3; j++) rod3(c, V, [h1[0] + 120 + 14 * j, h1[1] + 150 + 26 * j + 6 * Math.sin(t * 1.6 + j + i), h1[2] - 60 + 34 * j], h1, { alpha: 0.85 });
+    P.drawHands();
+  });
 
   caption(c, tx('R3d', 'a'), win(u, 0.9, 5.4, 0.4));
   label(c, tx('R3d', 'src'), CX, 1042, { size: 17, color: rgba(C.bone, 0.55), align: 'center', alpha: win(u, 0.9, 5.4, 0.4) });
