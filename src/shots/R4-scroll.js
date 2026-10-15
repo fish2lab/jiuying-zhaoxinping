@@ -7,7 +7,7 @@
 //
 // 影人是新角色（src/puppet/r4-fan.js，披甲女将），复用 wusheng 的画法与投影，不改它。
 // 待机的小动作（灯焰、翎子、旗面翻动）按全片时间 ctx.t 走，段与段相接不跳。
-import { clamp, lerp, ramp, win, EASE } from '../engine/time.js';
+import { clamp, lerp, ramp, win, EASE, rng } from '../engine/time.js';
 import { C, W, H, CX, rgba } from '../engine/tokens.js';
 import { text, label, layer, strokeOutline, addPoly } from '../engine/paint.js';
 import { cloth, flame, lampGlow, optics } from '../engine/light.js';
@@ -37,11 +37,16 @@ const STROKES = [
   [[.1, .06, .8, .09], [.1, .06, .09, .5], [.5, .28, .12, .12]],
   [[.16, .1, .68, .1], [.16, .1, .1, .78], [.5, .5, .3, .1]],
 ];
+// 一个字：由两三笔拼起来，笔画数、大小、位置都按种子错开，所以通篇不重样
 function glyph(c, cx, cy, w, h, idx) {
-  const tpl = STROKES[idx % STROKES.length], sw = w * 0.16, shh = h * 0.13;
-  for (const [x, y, rw, rh] of tpl) {
-    const thin = rh < 0.14 && rw > 0.3;
-    c.fillRect(cx + (x - 0.5) * w, cy + (y - 0.5) * h, rw * w, thin ? shh : rh * h);
+  const R = rng(idx * 977 + 13), n = 2 + Math.floor(R() * 3);
+  for (let i = 0; i < n; i++) {
+    const tpl = STROKES[Math.floor(R() * STROKES.length)], k = 0.60 + R() * 0.40;
+    const ox = (R() - 0.5) * w * 0.18, oy = (R() - 0.5) * h * 0.18, bw = 0.82 + R() * 0.36;
+    for (const [x, y, rw, rh] of tpl) {
+      const thin = rh < 0.14 && rw > 0.3;
+      c.fillRect(cx + (x - 0.5) * w * k + ox, cy + (y - 0.5) * h * k + oy, rw * w * k * bw, thin ? h * 0.11 : rh * h * k);
+    }
   }
 }
 function scrollPage(c, x0, y0, pw, ph, o = {}) {
@@ -74,9 +79,9 @@ function scrollPage(c, x0, y0, pw, ph, o = {}) {
         c.beginPath(); c.moveTo(cx - COLG * 0.2, cy - ROW * 0.18); c.lineTo(cx + COLG * 0.16, cy + ROW * 0.16); c.stroke();
         c.fillStyle = rgba(C.ink, done ? 0.86 : 0.64);
       } else {
-        glyph(c, cx, cy, COLG * 0.66, ROW * 0.74, (ci * 5 + r * 3 + (seed | 0)) % STROKES.length);
-        if (h1 > 0.55) glyph(c, cx + COLG * 0.14, cy + ROW * 0.1, COLG * 0.3, ROW * 0.36, (ci + r * 2 + 1) % STROKES.length);
-        if (h2 > 0.7) glyph(c, cx - COLG * 0.12, cy - ROW * 0.12, COLG * 0.26, ROW * 0.3, (ci * 2 + r + 4) % STROKES.length);
+        glyph(c, cx, cy, COLG * 0.68, ROW * 0.78, ci * 37 + r * 11 + (seed | 0) * 101);
+        if (h1 > 0.55) glyph(c, cx + COLG * 0.15, cy + ROW * 0.12, COLG * 0.28, ROW * 0.34, ci * 13 + r * 29 + 7);
+        if (h2 > 0.7) glyph(c, cx - COLG * 0.13, cy - ROW * 0.13, COLG * 0.24, ROW * 0.30, ci * 41 + r * 5 + 23);
       }
     }
   }
@@ -106,8 +111,11 @@ function singer(c, x, y, s, t) {
   c.quadraticCurveTo(92, -140, 62, -214); c.closePath(); c.fill();        // 身子（长衫）
   c.save(); c.translate(-4, -176); c.rotate(-0.06 + 0.025 * Math.sin(t * 0.9));
   c.fillStyle = '#d8c39a'; c.fillRect(-98, -68, 200, 136);                 // 捧着的那一页
-  c.fillStyle = rgba(C.ink, 0.62);
-  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) c.fillRect(-80 + i * 46, -52 + j * 30, 28, 5);
+  c.fillStyle = rgba(C.ink, 0.66);
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 8; j++) {
+    const q = ((i * 7 + j * 13) % 5) * 0.9;                        // 竖排小字：一列一列往下
+    c.fillRect(-84 + i * 38 + (q % 2), -56 + j * 15, 11 + q, 9);
+  }
   c.restore();
   c.fillStyle = '#0a0806'; c.fillRect(-108, -200, 36, 66); c.fillRect(80, -200, 36, 66);   // 两只手压在纸两边
   c.restore();
@@ -140,20 +148,60 @@ function drawR4a(c, ctx, tau) {
 // 两条旋律线：一条走得平（冀东小调），一条绕得花（外调、杂牌子曲），在中间并成一条。
 // 三条都在 (CX, MY) 会合：两条来线越靠近中间摆幅越小，合并线从中间摆开。
 const MY = 540;
-const lineA = (() => { const a = []; for (let i = 0; i <= 180; i++) { const u = i / 180, x = u * CX; a.push([x, MY + 11 * Math.sin(x * 0.0045 + 0.4) * (1 - u ** 3)]); } return a; })();
-const lineB = (() => { const a = []; for (let i = 0; i <= 180; i++) { const u = i / 180, x = W - u * CX; a.push([x, MY + (44 * Math.sin(x * 0.008 + 1.1) + 13 * Math.sin(x * 0.021)) * (1 - u ** 3)]); } return a; })();
-const lineM = (() => { const a = []; for (let i = 0; i <= 180; i++) { const u = i / 180, x = CX + u * CX; a.push([x, MY + 24 * Math.sin((x - CX) * 0.006 + 0.7) * (1 - (1 - u) ** 3)]); } return a; })();
+// 冀东小调：走得平。音高只在几处换，换完就停住，长音多。
+const PIT = [0, 0, -1, 1, 1, 0, -1, -1, 0, 1, 0];
+const lineA = (() => {
+  const a = [];
+  for (let i = 0; i <= 260; i++) {
+    const u = i / 260, seg = u * (PIT.length - 1), k = Math.min(PIT.length - 2, Math.floor(seg)), f = seg - k;
+    a.push([u * CX, MY + lerp(PIT[k] * 27, PIT[k + 1] * 27, f < 0.22 ? EASE.sine(f / 0.22) : 1)]);
+  }
+  return a;
+})();
+// 外调 · 杂牌子曲：绕得花。上下翻得勤，带小颤音，越靠近会合点摆得越小。
+const lineB = (() => {
+  const a = [];
+  for (let i = 0; i <= 260; i++) {
+    const u = i / 260, x = W - u * CX;
+    a.push([x, MY + (46 * Math.sin(u * 19 + 1.1) + 16 * Math.sin(u * 47)) * (1 - u ** 3)]);
+  }
+  return a;
+})();
+// 两合水：并成的那一条，两条的性子都在（有长音，也有花）
+const lineM = (() => {
+  const a = [];
+  for (let i = 0; i <= 260; i++) {
+    const u = i / 260, x = CX + u * CX;
+    a.push([x, MY + (20 * Math.sin(u * 9 + 0.7) + 7 * Math.sin(u * 31)) * (1 - (1 - u) ** 3)]);
+  }
+  return a;
+})();
+function partialPts(pts, p) { const n = Math.max(1, Math.round(pts.length * clamp(p))); return pts.slice(0, n); }
 function curve(c, pts, frac, w, col, alpha = 1) {
   if (frac <= 0) return;
   const p = partialPts(pts, frac);
-  c.save(); c.globalAlpha = alpha; c.fillStyle = col;
-  c.fill(addPoly(new Path2D(), strokeOutline(p, w), false));
+  c.save(); c.globalAlpha = alpha;
+  c.save(); c.globalCompositeOperation = 'lighter'; c.strokeStyle = rgba(C.lamp, 0.16);
+  c.lineWidth = w * 3.6; c.lineJoin = 'round'; c.lineCap = 'round';
+  c.beginPath(); p.forEach((q, i) => (i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]))); c.stroke(); c.restore();
+  c.fillStyle = col; c.fill(addPoly(new Path2D(), strokeOutline(p, w), false));
   c.restore();
-  // 走在前头的一颗音符
   const head = p[p.length - 1];
   c.save(); c.globalAlpha = alpha; c.fillStyle = col; c.beginPath(); c.arc(head[0], head[1], w * 0.9, 0, 6.2832); c.fill(); c.restore();
 }
-function partialPts(pts, p) { const n = Math.max(1, Math.round(pts.length * clamp(p))); return pts.slice(0, n); }
+// 谱面上的音符记号：沿线按弧长每 gap 像素落一道短线，长短就是音符的长短
+function marks(c, pts, frac, gap, h, col, alpha) {
+  if (alpha <= 0) return;
+  const n = Math.round(pts.length * clamp(frac));
+  c.save(); c.globalAlpha = alpha; c.strokeStyle = col; c.lineWidth = 2.6; c.lineCap = 'round';
+  let acc = gap;
+  for (let i = 1; i < n; i++) {
+    acc += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    if (acc < gap) continue; acc = 0;
+    c.beginPath(); c.moveTo(pts[i][0], pts[i][1] - 7); c.lineTo(pts[i][0], pts[i][1] - 7 - h); c.stroke();
+  }
+  c.restore();
+}
 function drawR4b(c, ctx, tau) {
   const u = tau - T.R4b;
   c.fillStyle = C.night; c.fillRect(0, 0, W, H);
@@ -162,11 +210,16 @@ function drawR4b(c, ctx, tau) {
   g0.addColorStop(0, rgba(C.lampDeep, 0.16)); g0.addColorStop(1, rgba(C.lampDeep, 0));
   c.fillStyle = g0; c.fillRect(0, 0, W, H); c.restore();
   const fA = ramp(u, 0.12, 6.2, EASE.draw), fB = ramp(u, 0.12, 6.2, EASE.draw), fM = ramp(u, 6.4, 10.4, EASE.draw);
-  curve(c, lineA, fA, 6, C.bone, ramp(u, 0.05, 0.4, EASE.sine));
+  const ea = ramp(u, 0.05, 0.4, EASE.sine);
+  curve(c, lineA, fA, 6, C.bone, ea);
+  marks(c, lineA, fA, 118, 20, rgba(C.bone, 0.75), ea);                 // 长音：记号少而长
   // B 从右边流到中间；合并线一长过来，它就让位（从中间那头往回收）
-  curve(c, lineB, Math.min(fB, 1 - fM), 6, rgba(C.bone, 0.85), ramp(u, 0.05, 0.4, EASE.sine));
+  const eb = Math.min(fB, 1 - fM);
+  curve(c, lineB, eb, 6, rgba(C.bone, 0.85), ea);
+  marks(c, lineB, eb, 34, 9, rgba(C.bone, 0.7), ea);                   // 花：记号密而短
   // 并成一条：合并线从会合点往右长出去，落在另一条轨道上（略低一点，看得出是新的那一条）
   curve(c, lineM, fM, 9, C.lamp, ramp(u, 6.3, 6.9, EASE.sine));
+  marks(c, lineM, fM, 52, 14, rgba(C.lamp, 0.8), ramp(u, 6.3, 6.9, EASE.sine));
   // 汇合点
   const jm = ramp(u, 5.9, 6.8, EASE.settle);
   if (jm > 0) { c.save(); c.globalCompositeOperation = 'lighter'; lampGlow(c, CX, MY, 130 * jm, 0.75 * jm, { tight: 0.5 }); c.restore(); }
@@ -264,7 +317,9 @@ function drawR4c(c, ctx, tau) {
 }
 
 // ---------- R4d 谱 ----------
-const CODE_COLS = ['谱 = {', '　卷: 25　部', '　唱段: 32　段', '　影图: 4　册', '　剧目:', '　　[ 樊梨花 ]'];
+// 影卷和代码并排：两种竖行。代码这一栏一个词一列，从上往下读，右边起。
+// 一条光标从上往下走一遍，走过的那几列亮起来——每演一次，这份谱重新生成一次。
+const CODE = ['谱 {', '卷:25', '唱段:32', '影图:4', '剧目:[', '樊梨花', ']}'];
 function drawR4d(c, ctx, tau) {
   const u = tau - T.R4d, a = ramp(u, 0.2, 1.2, EASE.sine);
   c.fillStyle = C.screen; c.fillRect(0, 0, W, H);
@@ -272,17 +327,32 @@ function drawR4d(c, ctx, tau) {
   const pw = 500, ph = 880, px = 250, py = 130;
   scrollPage(c, px, py, pw, ph, { cols: 8, alpha: a, hand: 1 });
   label(c, '影卷', px, py - 26, { size: 24, color: rgba(C.bone, 0.7), alpha: a });
-  // 代码（竖排等宽字，和影卷同样的竖行）
-  const cx0 = 1120, cy0 = 268, colw = 82, charH = 54;
-  const cw = CODE_COLS.length * colw + 44, chh = charH * 9 + 76;
+  // 代码：和影卷同样的竖行，一列一个词
+  const colw = 64, charH = 46, cw = CODE.length * colw + 56, chh = 5 * charH + 96;
+  const cx0 = 1150, cy0 = 300;
+  const p = ramp(u, 1.2, 9.0, EASE.linear);                       // 光标走过多少
   c.save(); c.globalAlpha = a;
-  c.fillStyle = rgba(C.bone, 0.05); c.fillRect(cx0 - 34, cy0 - 40, cw, chh);
-  c.strokeStyle = rgba(C.bone, 0.24); c.lineWidth = 2; c.strokeRect(cx0 - 34, cy0 - 40, cw, chh);
-  CODE_COLS.forEach((line, i) => {
-    [...line].forEach((ch, j) => text(c, ch, cx0 + i * colw, cy0 + j * charH, { size: 38, font: 'mono', color: i % 2 ? rgba(C.lamp, 0.88) : rgba(C.bone, 0.88) }));
+  c.fillStyle = rgba(C.bone, 0.045); c.fillRect(cx0 - 34, cy0 - 60, cw, chh);
+  c.strokeStyle = rgba(C.bone, 0.22); c.lineWidth = 2; c.strokeRect(cx0 - 34, cy0 - 60, cw, chh);
+  // 竖行自右向左：最右边是第一列
+  const LENS = CODE.map(l => [...l].length), total = LENS.reduce((n, v) => n + v, 0);
+  const colX = i => cx0 + (CODE.length - 1 - i) * colw;
+  const cur = clamp(p) * total;
+  let seen = 0;
+  CODE.forEach((line, i) => {
+    [...line].forEach((ch, j) => {
+      const at = seen / total; seen++;
+      const done = clamp((p - at) * total * 0.6);                      // 光标走过这里没有
+      text(c, ch, colX(i), cy0 + j * charH, { size: 36, font: 'mono', color: done > 0.5 ? rgba(C.lampHot, 0.92) : rgba(C.bone, 0.42) });
+    });
   });
+  // 光标：一个琥珀色的小方块，沿着当前那一列往下走
+  let ci = 0, acc = 0;
+  while (ci < LENS.length - 1 && cur > acc + LENS[ci]) { acc += LENS[ci]; ci++; }
+  c.globalCompositeOperation = 'lighter';
+  c.fillStyle = rgba(C.lamp, 0.5); c.fillRect(colX(ci) - 4, cy0 + (cur - acc) * charH - 30, 44, 40);
   c.restore();
-  label(c, '代码', cx0 - 34, cy0 - 66, { size: 24, color: rgba(C.bone, 0.7), alpha: a });
+  label(c, '代码', cx0 - 34, cy0 - 86, { size: 24, color: rgba(C.bone, 0.7), alpha: a });
   text(c, tx('R4d', 'a'), CX, 1014, { size: 34, color: C.bone, align: 'center', tracking: 0.03, alpha: win(u, 0.6, DUR('R4d') - 0.2, 0.5) });
 }
 

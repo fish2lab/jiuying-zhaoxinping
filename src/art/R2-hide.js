@@ -12,6 +12,7 @@ import { C, rgba, mixHex } from '../engine/tokens.js';
 import { layer, reset, circle, addPoly, strokeOutline, polyPath, apply } from '../engine/paint.js';
 import { PARTS, POMPOM, RIBBON, solve, rodAnchors } from '../puppet/wusheng.js';
 import { POSE_STAND } from '../art/stage.js';
+import { fill } from '../puppet/carve.js';
 
 // 亮子在画面里的位置：一块竖着的皮，灯在皮后面偏左上
 export const SHEET = { x: 556, y: 118, w: 792, h: 700 };
@@ -273,27 +274,29 @@ export function joints() {
 export function rodEnds() { return rodAnchors(PM); }
 
 // ---------- R2b 的两块刀法样片 ----------
-// 同一个圆方部位，两种刻法：望奎粗、孔大、留白多；南方一派细、孔密。
+// 同一个部位（影人的前胸那块皮）刻两遍并排，摆在背光的亮子上：
+//   望奎：刀大、线硬、孔大、留白多；南方一派：线细、孔密、镂空几乎连成一片。
+// 孔的点列由 src/puppet/carve.js 按同一套纹样生成，只改尺寸与疏密，不改纹样本身。
+const PLATE = (() => {
+  // 前胸那块皮（wusheng 的 chest 部件），缩放到 520×520 的样片里，留出边距
+  const src = PARTS.chest.poly;
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const [x, y] of src) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const k = Math.min(400 / (x1 - x0), 420 / (y1 - y0)), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  return src.map(([x, y]) => [260 + (x - cx) * k, 250 + (y - cy) * k]);
+})();
 function rosette(kind) {
-  const P = new Path2D(); P.roundRect(18, 18, 484, 484, 30);
-  const poly = circle(260, 260, 226, 40);
-  const R = { wang: (() => { let a = 7; return () => (a = (a * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff; })(), south: (() => { let a = 17; return () => (a = (a * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff; })() }[kind];
-  const holes = [];
-  const curl = (x, y, r, dir, rot) => { const pts = []; for (let i = 0; i <= 22; i++) { const u = i / 22, a = rot + dir * u * TAU * 0.92, rr = r * (1 - 0.7 * u); pts.push([x + Math.cos(a) * rr, y + Math.sin(a) * rr]); } return strokeOutline(pts, u => r * 0.24 * Math.sin(Math.PI * Math.min(1, u * 1.12)) + 1.4); };
-  const disc = (x, y, r) => circle(x, y, r, 16);
-  if (kind === 'wang') {
-    holes.push(circle(260, 260, 54, 22));
-    for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; holes.push(curl(260 + Math.cos(a) * 150, 260 + Math.sin(a) * 150, 52, i % 2 ? 1 : -1, a)); }
-    for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU + Math.PI / 6; holes.push(disc(260 + Math.cos(a) * 206, 260 + Math.sin(a) * 206, 14)); }
-    return { frame: P, poly, holes, lw: 7.5 };
-  }
-  holes.push(circle(260, 260, 26, 20));
-  for (let ring = 0; ring < 4; ring++) {
-    const rr = 74 + ring * 46, n = 8 + ring * 5;
-    for (let i = 0; i < n; i++) { const a = (i / n) * TAU + ring * 0.3; holes.push(curl(260 + Math.cos(a) * rr, 260 + Math.sin(a) * rr, 20 + 8 * R(), i % 2 ? 1 : -1, a)); }
-  }
-  for (let i = 0; i < 26; i++) { const a = R() * TAU, rr = 40 + R() * 210; holes.push(disc(260 + Math.cos(a) * rr, 260 + Math.sin(a) * rr, 5 + 4 * R())); }
-  return { frame: P, poly, holes, lw: 3.0 };
+  const P = new Path2D(); P.roundRect(18, 18, 484, 484, 26);
+  const poly = PLATE;
+  const holes = kind === 'wang'
+    // 望奎：五六刀就出一块，孔大、彼此离得远
+    ? [...fill(poly, 'cloud', { seed: 11, size: 46, density: 0.55, margin: 26 }),
+       ...fill(poly, 'dots', { seed: 14, size: 20, density: 0.5, margin: 24 })]
+    // 南方一派：刀走细线，孔密到几乎连成网
+    : [...fill(poly, 'cloud', { seed: 21, size: 14, density: 1.05, margin: 9 }),
+       ...fill(poly, 'wave', { seed: 23, size: 13, density: 0.8, margin: 8 }),
+       ...fill(poly, 'dots', { seed: 25, size: 6, density: 0.75, margin: 7 })];
+  return { frame: P, poly, holes, lw: kind === 'wang' ? 7.5 : 3.0 };
 }
 const ROS = { wang: rosette('wang'), south: rosette('south') };
 export function cutStyle(c, which, origin, s, o = {}) {

@@ -11,6 +11,7 @@ import { text, label, apply, mul } from '../engine/paint.js';
 import { cloth, flame, optics, lampGlow } from '../engine/light.js';
 import { PARTS, solve, drawPuppet, rodAnchors } from '../puppet/wusheng.js';
 import { stage, rod, POSE_STAND, STAND, ROD_FOOT, LAMP, dropArm } from '../art/stage.js';
+import { backstage, hand, rod3 } from '../art/backstage.js';
 import { shotStarts, seqById } from '../plan.js';
 
 const SEQ = seqById('R3'), T = shotStarts(SEQ);
@@ -160,34 +161,36 @@ function drawHand(c, o) {
 }
 
 // ---------- R3d 一口两手 ----------
+// 翻到幕后：镜头在布的背面斜上方，布上的影人在演，两位艺人在前景逆光里，三根签从影人的着力点
+// 伸到上线手里，下线手里还攥着一把候场的签。嘴在唱（头轻轻点）。
+const R3D = {
+  up: { at: [-350, 0, -290], hands: [[-300, 250, -190], [-330, 205, -300]] },   // 上线：操影人
+  down: { at: [-500, 0, 300], hands: [[-450, 300, 250], [-470, 250, 350]] },    // 下线：候场
+};
 function drawR3d(c, ctx, tau) {
-  const u = tau - T.R3d;
-  const rect = [0, -120, W, 770];
-  const pose = {
-    ...POSE_STAND,
-    armFrontU: POSE_STAND.armFrontU + 0.20 * Math.sin(ctx.t * 2.2), armFrontF: POSE_STAND.armFrontF - 0.13 * Math.sin(ctx.t * 2.2 + 0.6),
-    head: 0.08 * Math.sin(ctx.t * 1.7 + 1.1), chest: 0.03 * Math.sin(ctx.t * 1.3),
-    handFront: POSE_STAND.handFront + 0.12 * Math.sin(ctx.t * 2.6 + 1.4),
-  };
-  const M = solve({ x: 960, y: 764, s: 0.54, a: pose });
-  lit(c, ctx, { M, d: 0.06, rect, ribbon: 0.2 * Math.sin(ctx.t * 1.6) });
-  // 布的下缘：从有光过渡到幕后一片黑
-  const eg = c.createLinearGradient(0, 600, 0, 760);
-  eg.addColorStop(0, rgba(C.night, 0)); eg.addColorStop(1, rgba(C.night, 1));
-  c.fillStyle = eg; c.fillRect(0, 600, W, 160);
-  const A = rodAnchors(M);
-  const grip = { handFront: [774, 872], neck: [1178, 856], handBack: [1252, 878] };
-  // 一把签：三根真签走到影人的着力点，另几根在拳里散开，不接到影人身上
-  const bob = 6 * Math.sin(ctx.t * 1.8);
-  const extra = {
-    l: [[790, 470], [722, 566], [858, 540]],
-    r: [[1150, 476], [1214, 574], [1078, 546]],
-  };
-  for (const p of extra.l) { rod(c, p, [778 + hash(p[0], 3) * 24 - 12, 884 + bob], { alpha: 0.45, w0: 3, w1: 8 }); }
-  for (const p of extra.r) { rod(c, p, [1246 + hash(p[0], 4) * 24 - 12, 896 + bob], { alpha: 0.45, w0: 3, w1: 8 }); }
-  rod(c, A.handFront, grip.handFront); rod(c, A.neck, grip.neck); rod(c, A.handBack, grip.handBack);
-  drawHand(c, { x: 690, y: 928 + bob, s: 150, rot: 0.2, flip: 1, t: ctx.t, seed: 1, halo: 1 });
-  drawHand(c, { x: 1308, y: 928 - bob, s: 150, rot: -0.2, flip: -1, t: ctx.t, seed: 2.6, halo: 1 });
+  const u = tau - T.R3d, t = ctx.t;
+  // 影人在演：前手抬起落回、头偏、胸起伏。按全片时间走，段与段相接不跳。
+  const g1 = 0.5 + 0.5 * Math.sin(t * 1.15), g2 = 0.5 + 0.5 * Math.sin(t * 1.7 + 1.2);
+  const pose = { ...POSE_STAND,
+    armFrontU: POSE_STAND.armFrontU + 0.60 * g1, armFrontF: POSE_STAND.armFrontF - 0.32 * g1,
+    handFront: POSE_STAND.handFront + 0.26 * g1, head: POSE_STAND.head - 0.20 * g2,
+    chest: POSE_STAND.chest + 0.05 * Math.sin(t * 1.3), legFront: POSE_STAND.legFront + 0.12 * g2 };
+  const k = ramp(u, 0, 1.2, EASE.sine);
+  const people = [
+    { at: R3D.up.at, hands: R3D.up.hands, h: 330, sing: 1, seed: 1 },
+    { at: R3D.down.at, hands: R3D.down.hands, h: 320, sing: 0.35, seed: 2.6 },
+  ];
+  const { V } = backstage(c, ctx, { pose, k, people, rods: R3D.up.hands });
+  // 下线手里那把候场的签：从手里往上散出去，不接到影人身上
+  const h2 = R3D.down.hands[0];
+  for (let i = 0; i < 4; i++) {
+    const tip = [h2[0] + 40 * (i - 1.5), h2[1] + 250 + 30 * Math.sin(t * 1.6 + i), h2[2] + 26 * (i - 1.5)];
+    rod3(c, V, tip, [h2[0] + 14 * (i - 1.5), h2[1] - 40, h2[2] + 8 * (i - 1.5)], { alpha: 0.5, w0: 3, w1: 7 });
+  }
+  // 手压在签上：攥着的两只手是上线的，另外两只是下线的
+  const bob = 5 * Math.sin(t * 1.8);
+  R3D.up.hands.forEach((hw, i) => { const p = V.P(hw); hand(c, { x: p[0], y: p[1] + bob * (i ? -1 : 1), s: 44 * V.z, rot: 0.26 - 0.5 * i, flip: 1, t, seed: 1 + i }); });
+  R3D.down.hands.forEach((hw, i) => { const p = V.P(hw); hand(c, { x: p[0], y: p[1], s: 40 * V.z, rot: 0.3 - 0.5 * i, flip: -1, t, seed: 3 + i, open: 0.15 }); });
 
   const a = win(u, 1.0, SEQ.shots[2].dur - 0.2, 0.4);
   text(c, tx('R3d', 'a'), CX, 986, { size: 36, color: C.bone, align: 'center', tracking: 0.05, alpha: a });

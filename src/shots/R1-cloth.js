@@ -67,7 +67,8 @@ export function drawR1(c, tau, ctx) {
   const dusk = ramp(tau, T.R1d + 0.4, T.R1d + 3.8, EASE.sine);
   const screenK = ramp(tau, T.R1d + 2.4, T.R1d + 3.8, EASE.settle);
   const u = tau - T.R1f;
-  const fine = u > 0 ? { rr: ramp(u, 3.6, 6.2, EASE.draw), pitch: 50 / camera(tau).z } : null;
+  // 织纹的线距是世界单位（布宽 90），布推近到 21 倍时一根线约 56 像素，正好看清经纬
+  const fine = u > 0 ? { rr: ramp(u, 3.6, 6.2, EASE.draw), pitch: 2.6 } : null;
   drawTown(c, ctx, camera(tau), { tau, dusk, screenK, fine, snow: 1 - ramp(u, 2.5, 5.0, EASE.sine), labels: win(tau, 0.6, T.R1c + 1.2, 0.8) });
 
   caption(c, tx('R1a', 'cap'), win(tau, 0.8, T.R1b - 0.2, 0.5), false, 34);

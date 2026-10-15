@@ -136,23 +136,34 @@ export function yard(c, t) {
 // 经线、纬线交错，压在 cloth() 的透光底子上（multiply），灯从线之间过来。
 function weaveOver(c, R, o = {}) {
   const [x, y, w, h] = R, { pitch = 4, alpha = 1, seed = 5 } = o;
-  if (alpha <= 0.003) return;
+  if (alpha <= 0.003 || pitch < 1.5) return;
   const nC = Math.ceil(w / pitch) + 1, nR = Math.ceil(h / pitch) + 1;
-  const tw = pitch * 0.64, th = pitch * 0.64;
-  const warp = mixHex(C.cloth, C.clothMid, 0.66), weft = mixHex(C.cloth, C.clothMid, 0.78);
+  const tw = pitch * 0.88;                                          // 线有多粗，缝就有多窄
+  const dark = mixHex(C.cloth, C.clothEdge, 0.46), soft = mixHex(C.cloth, C.clothMid, 0.42);
   c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip();
-  c.globalCompositeOperation = 'multiply'; c.globalAlpha = alpha;
+  c.globalCompositeOperation = 'multiply';
+  // 经线：一根根竖着，边缘软；线粗的地方暗，缝里透光
   for (let i = 0; i < nC; i++) {
-    const cxi = x + i * pitch + pitch / 2 + 0.6 * noise1(i * 1.7 + 3, seed);
-    c.fillStyle = warp; c.fillRect(cxi - tw / 2, y, tw, h);
+    const cx = x + i * pitch + pitch * 0.5 + 0.4 * noise1(i * 2.1 + 11, seed + 2), t = tw * (0.9 + 0.2 * noise1(i * 1.3, seed + 6));
+    const g = c.createLinearGradient(cx - t / 2, 0, cx + t / 2, 0);
+    g.addColorStop(0, soft); g.addColorStop(0.3, dark); g.addColorStop(0.7, dark); g.addColorStop(1, soft);
+    c.globalAlpha = alpha * (0.82 + 0.18 * noise1(i * 3.7, seed + 9));
+    c.fillStyle = g; c.fillRect(cx - t / 2, y, t, h);
   }
+  // 纬线：横着压过来，两条交叉的地方自然更暗
   for (let r = 0; r < nR; r++) {
-    const cyr = y + r * pitch + pitch / 2 + 0.6 * noise1(r * 1.9 + 11, seed);
-    for (let i = 0; i < nC; i++) { if (((i + r) & 1) === 0) continue; c.fillStyle = weft; c.fillRect(x + i * pitch, cyr - th / 2, pitch, th); }
+    const cy = y + r * pitch + pitch * 0.5 + 0.4 * noise1(r * 1.7 + 3, seed), t = tw * (0.9 + 0.2 * noise1(r * 2.3, seed + 4));
+    const g = c.createLinearGradient(0, cy - t / 2, 0, cy + t / 2);
+    g.addColorStop(0, soft); g.addColorStop(0.3, dark); g.addColorStop(0.7, dark); g.addColorStop(1, soft);
+    c.globalAlpha = alpha * (0.7 + 0.2 * noise1(r * 5.1, seed + 12));
+    c.fillStyle = g; c.fillRect(x, cy - t / 2, w, t);
   }
-  // 丝的亮脊
-  c.globalCompositeOperation = 'lighter'; c.globalAlpha = alpha * 0.10; c.fillStyle = C.lampHot;
-  for (let i = 0; i < nC; i++) { const cxi = x + i * pitch + pitch / 2; c.fillRect(cxi - pitch * 0.06, y, Math.max(1, pitch * 0.12), h); }
+  // 线身上的一层细绒：把灯从线缝里漏过来的那点柔光还回去
+  c.globalCompositeOperation = 'lighter'; c.globalAlpha = alpha * 0.07; c.fillStyle = C.lampHot;
+  for (let i = 0; i < nC; i += 1) {
+    const cx = x + i * pitch + pitch * 0.5 + 0.4 * noise1(i * 2.1 + 11, seed + 2);
+    c.fillRect(cx - pitch * 0.05, y, Math.max(0.8, pitch * 0.1), h);
+  }
   c.restore();
 }
 
