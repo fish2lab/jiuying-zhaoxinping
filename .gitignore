@@ -3,3 +3,4 @@ out/
 fonts/LXGWWenKai-Regular.ttf
 .DS_Store
 docs/plan/*.pdf
+.claude/worktrees/
