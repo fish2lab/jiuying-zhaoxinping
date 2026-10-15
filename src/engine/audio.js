@@ -102,6 +102,47 @@ export const INSTR = {
     }
     return 9;
   },
+  // 人声：望奎影腔「两合水」是冀东小调加双城影的外调，唱法高亢明亮、字少腔长。
+  // 这里用共振峰合成唱一个短句，不是录音，也不是拟真的方言——是把唱腔的骨架唱出来：
+  // 基频按五声音阶走，三到四个共振峰决定开口度，字与字之间带滑音和颤音。
+  // p.phrase 选句子，p.syl 是音节数（默认按句子），p.g 是音量。
+  voice(ac, out, t, p = {}) {
+    // 句子：每个音节 [音高（MIDI）, 起始, 时长, 元音]
+    const A = ['a', 'e', 'i', 'o', 'u'];
+    const PHRASES = {
+      // R3d 幕后的那一句：高起、拖长、落下来
+      hands: [[69, 0, 0.5, 0], [72, 0.55, 0.45, 1], [74, 1.05, 0.9, 0], [72, 2.0, 0.4, 3], [69, 2.45, 1.5, 0]],
+      // R4c《三请樊梨花》武戏那一句：起得更冲，中间一顿，最后一字拖长
+      battle: [[72, 0, 0.4, 0], [74, 0.45, 0.35, 2], [77, 0.85, 0.8, 0], [74, 1.7, 0.3, 3], [72, 2.05, 0.35, 1], [69, 2.45, 1.8, 0]],
+    };
+    const ph = PHRASES[p.phrase] || PHRASES.hands, g0 = p.g || 1;
+    const total = ph.at(-1)[1] + ph.at(-1)[2];
+    const g = gainNode(ac, 0, out);
+    // 三个共振峰：a / e / i / o / u 的开口度不同，用中心频率和带宽区分
+    const FORMANTS = { a: [[800, 90], [1200, 110], [2600, 170]], e: [[500, 80], [1800, 120], [2500, 180]], i: [[300, 70], [2200, 130], [3000, 200]], o: [[500, 80], [900, 100], [2400, 170]], u: [[350, 70], [700, 90], [2300, 160]] };
+    const vib = ac.createOscillator(), vg = ac.createGain(); vib.frequency.value = 5.4;
+    vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(4.5, t + 0.7);
+    vib.connect(vg); vib.start(t); vib.stop(t + total + 0.4);
+    let prev = null;
+    for (const [n, at, d, vi] of ph) {
+      const tt = t + at, f = hz(n), v = A[vi % A.length];
+      // 声门源：锯齿波加一点噪声，过三共振峰
+      const e = gainNode(ac, 0, g); env(ac, e, tt, 0.05 + d * 0.08, 0.13 * g0, 0.18, d * 0.6);
+      const o = ac.createOscillator(); o.type = 'sawtooth';
+      // 滑音：从上一个音滑过来，落在本音上；句中带一点上挑
+      o.frequency.setValueAtTime(prev ? prev * 0.94 : f * 0.9, tt);
+      o.frequency.linearRampToValueAtTime(f, tt + Math.min(0.14, d * 0.4));
+      o.frequency.linearRampToValueAtTime(f * (1 + 0.012 * Math.sin(at * 3)), tt + d);
+      vg.connect(o.frequency);
+      let node = o;
+      for (const [fc, bw] of FORMANTS[v]) { const bp = filt(ac, 'bandpass', fc, fc / bw, e); node.connect(bp); }
+      const sh = filt(ac, 'highshelf', 3200, 0, e); sh.gain.value = -6;
+      const nb = gainNode(ac, 0.06, e); noiseSrc(ac, tt, d, filt(ac, 'bandpass', 2600, 0.9, nb), at);
+      o.connect(sh); o.start(tt); o.stop(tt + d + 0.3);
+      prev = f;
+    }
+    return total + 0.5;
+  },
 };
 const LONG = 10;   // 最长的乐器响多久，调度时往前多看这么多秒
 
