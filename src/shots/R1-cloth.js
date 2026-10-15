@@ -67,9 +67,12 @@ export function drawR1(c, tau, ctx) {
   const dusk = ramp(tau, T.R1d + 0.4, T.R1d + 3.8, EASE.sine);
   const screenK = ramp(tau, T.R1d + 2.4, T.R1d + 3.8, EASE.settle);
   const u = tau - T.R1f;
-  // 织纹的线距是世界单位（布宽 90），布推近到 21 倍时一根线约 56 像素，正好看清经纬
-  const fine = u > 0 ? { rr: ramp(u, 3.6, 6.2, EASE.draw), pitch: 2.6 } : null;
-  drawTown(c, ctx, camera(tau), { tau, dusk, screenK, fine, snow: 1 - ramp(u, 2.5, 5.0, EASE.sine), labels: win(tau, 0.6, T.R1c + 1.2, 0.8) });
+  const cam = camera(tau);
+  // 织纹的线距是世界单位（布宽 90），布推近到 21 倍时一根线约 56 像素，正好看清经纬。
+  // rr 跟着镜头实际的放大倍数（z）走，不跟段内秒：推近到布边快出画时织纹已经换过来，
+  // monolith 里那圈亮边（画在布面坐标里，会被放大）也跟着 rr 淡掉，不留一条亮框。
+  const fine = u > 0 ? { rr: ramp(cam.z, 5, 13, EASE.draw), pitch: 2.6 } : null;
+  drawTown(c, ctx, cam, { tau, dusk, screenK, fine, snow: 1 - ramp(u, 2.5, 5.0, EASE.sine), labels: win(tau, 0.6, T.R1c + 1.2, 0.8) });
 
   caption(c, tx('R1a', 'cap'), win(tau, 0.8, T.R1b - 0.2, 0.5), false, 34);
   caption(c, tx('R1b', 'cap'), win(tau, T.R1b + 0.5, T.R1c - 0.2, 0.5), false);

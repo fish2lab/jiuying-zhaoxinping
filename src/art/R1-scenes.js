@@ -4,6 +4,7 @@
 import { clamp, lerp, TAU, hash, fbm1, noise1 } from '../engine/time.js';
 import { C, W, H, rgba, mixHex } from '../engine/tokens.js';
 import { cloth, flame } from '../engine/light.js';
+import { layer as offLayer, strokeOutline } from '../engine/paint.js';
 
 // ---------- 小工具 ----------
 const poly = (pts, close = true) => { const p = new Path2D(); pts.forEach((q, i) => (i ? p.lineTo(q[0], q[1]) : p.moveTo(q[0], q[1]))); if (close) p.closePath(); return p; };
@@ -132,37 +133,73 @@ export function yard(c, t) {
 }
 
 // ---------- 布：经纬的织纹 ----------
-// cloth() 的织纹是一张固定像素的贴图，放大十几倍会糊，所以推近时改画矢量：
-// 经线、纬线交错，压在 cloth() 的透光底子上（multiply），灯从线之间过来。
+// cloth() 的织纹是一张固定像素的贴图，放大十几倍会糊，所以推近时改画矢量。
+// 平纹：经线、纬线一上一下，交叉点按 (i+j) 的奇偶翻上下；线身沿自己的长度有粗细（节疤）；
+// 缝里透光，四线交汇处落一点针孔光。对比压低，别画成一张网格图。全片共用这一套。
+let PIN = null;
+function pinDot() {
+  if (!PIN) {
+    const { cv, c } = offLayer(64, 64);
+    const g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, rgba(C.lampHot, 1)); g.addColorStop(0.3, rgba(C.lampHot, 0.5)); g.addColorStop(1, rgba(C.lampHot, 0));
+    c.fillStyle = g; c.fillRect(0, 0, 64, 64);
+    PIN = cv;
+  }
+  return PIN;
+}
+
 function weaveOver(c, R, o = {}) {
   const [x, y, w, h] = R, { pitch = 4, alpha = 1, seed = 5 } = o;
   if (alpha <= 0.003 || pitch < 1.5) return;
   const nC = Math.ceil(w / pitch) + 1, nR = Math.ceil(h / pitch) + 1;
-  const tw = pitch * 0.88;                                          // 线有多粗，缝就有多窄
-  const dark = mixHex(C.cloth, C.clothEdge, 0.46), soft = mixHex(C.cloth, C.clothMid, 0.42);
+  // 经线略亮、纬线略暗：每格看见的是上面那一根，平纹的棋盘就靠这个读出来。
+  // 都只比布暗一点点，对比压低，别画成一张网格图。
+  const tone = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`; };
+  const warpCol = mixHex(C.cloth, C.clothEdge, 0.22), weftCol = mixHex(C.cloth, C.clothEdge, 0.33);
+  const aT = 0.44 * alpha;                                         // 每根线只画一遍，交叉处两层自然更暗
+  // 线沿长度有粗细：noise1 按线的序号和沿线位置取，确定性，不用随机数
+  const half = (idx, p) => pitch * (0.25 + 0.065 * noise1(p * 0.5 + idx * 2.9, seed + 4) + 0.03 * noise1(p * 1.15 + idx * 5.7, seed + 9));
+  const mw = pitch * 0.42;
+  const grad = (c0, cx, cy, vert) => {
+    const g = vert ? c.createLinearGradient(cx - mw, 0, cx + mw, 0) : c.createLinearGradient(0, cy - mw, 0, cy + mw);
+    g.addColorStop(0, tone(c0, 0)); g.addColorStop(0.42, tone(c0, aT)); g.addColorStop(0.58, tone(c0, aT)); g.addColorStop(1, tone(c0, 0));
+    return g;
+  };
+  // 一根线：从 (px,py) 到 (qx,qy)，宽度沿长度由 half 给
+  const thread = (px, py, qx, qy, idx, fill) => {
+    const vert = Math.abs(qy - py) >= Math.abs(qx - px), len = Math.hypot(qx - px, qy - py);
+    const NT = Math.max(3, Math.round(len / (pitch * 0.45)));
+    const pts = Array.from({ length: NT + 1 }, (_, k) => { const u = k / NT; return [lerp(px, qx, u), lerp(py, qy, u)]; });
+    const outline = strokeOutline(pts, u => 2 * half(idx, vert ? lerp(py, qy, u) : lerp(px, qx, u)));
+    c.fillStyle = fill; c.fill(poly(outline));
+  };
+  const wx = i => x + i * pitch + pitch * 0.5 + 0.3 * noise1(i * 2.1 + 11, seed + 2);   // 经线 i 的横坐标
+  const wy = j => y + j * pitch + pitch * 0.5 + 0.3 * noise1(j * 1.7 + 3, seed);        // 纬线 j 的纵坐标
   c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip();
-  c.globalCompositeOperation = 'multiply';
-  // 经线：一根根竖着，边缘软；线粗的地方暗，缝里透光
+  c.globalCompositeOperation = 'multiply'; c.globalAlpha = 1;
+  // 纬线：每条按 (i+j) 的奇偶让开——为偶的格子里纬线钻到经线下面
+  for (let j = 0; j < nR; j++) {
+    const cy = wy(j), g = grad(weftCol, 0, cy, false);
+    for (let i = 0; i < nC; i++) {
+      const cx = wx(i), l = cx - pitch * 0.5, r = cx + pitch * 0.5;
+      if ((i + j) % 2) thread(l, cy, r, cy, j, g);
+      else { const hw = half(200 + i, cy); thread(l, cy, cx - hw, cy, j, g); thread(cx + hw, cy, r, cy, j, g); }
+    }
+  }
+  // 经线：为奇的格子里经线钻到纬线下面
   for (let i = 0; i < nC; i++) {
-    const cx = x + i * pitch + pitch * 0.5 + 0.4 * noise1(i * 2.1 + 11, seed + 2), t = tw * (0.9 + 0.2 * noise1(i * 1.3, seed + 6));
-    const g = c.createLinearGradient(cx - t / 2, 0, cx + t / 2, 0);
-    g.addColorStop(0, soft); g.addColorStop(0.3, dark); g.addColorStop(0.7, dark); g.addColorStop(1, soft);
-    c.globalAlpha = alpha * (0.82 + 0.18 * noise1(i * 3.7, seed + 9));
-    c.fillStyle = g; c.fillRect(cx - t / 2, y, t, h);
+    const cx = wx(i), g = grad(warpCol, cx, 0, true);
+    for (let j = 0; j < nR; j++) {
+      const cy = wy(j), t = cy - pitch * 0.5, b = cy + pitch * 0.5;
+      if ((i + j) % 2 === 0) thread(cx, t, cx, b, 200 + i, g);
+      else { const hw = half(j, cx); thread(cx, t, cx, cy - hw, 200 + i, g); thread(cx, cy + hw, cx, b, 200 + i, g); }
+    }
   }
-  // 纬线：横着压过来，两条交叉的地方自然更暗
-  for (let r = 0; r < nR; r++) {
-    const cy = y + r * pitch + pitch * 0.5 + 0.4 * noise1(r * 1.7 + 3, seed), t = tw * (0.9 + 0.2 * noise1(r * 2.3, seed + 4));
-    const g = c.createLinearGradient(0, cy - t / 2, 0, cy + t / 2);
-    g.addColorStop(0, soft); g.addColorStop(0.3, dark); g.addColorStop(0.7, dark); g.addColorStop(1, soft);
-    c.globalAlpha = alpha * (0.7 + 0.2 * noise1(r * 5.1, seed + 12));
-    c.fillStyle = g; c.fillRect(x, cy - t / 2, w, t);
-  }
-  // 线身上的一层细绒：把灯从线缝里漏过来的那点柔光还回去
-  c.globalCompositeOperation = 'lighter'; c.globalAlpha = alpha * 0.07; c.fillStyle = C.lampHot;
-  for (let i = 0; i < nC; i += 1) {
-    const cx = x + i * pitch + pitch * 0.5 + 0.4 * noise1(i * 2.1 + 11, seed + 2);
-    c.fillRect(cx - pitch * 0.05, y, Math.max(0.8, pitch * 0.1), h);
+  // 针孔：四线交汇的缝里透过来的一点光，点状，不是整条缝均匀发亮
+  c.globalCompositeOperation = 'lighter'; const dot = pinDot();
+  for (let i = 0; i <= nC; i++) for (let j = 0; j <= nR; j++) {
+    const r = pitch * (0.055 + 0.03 * noise1(i * 3.1 + j * 1.9, seed + 13));
+    c.globalAlpha = alpha * 0.5; c.drawImage(dot, x + i * pitch - r, y + j * pitch - r, 2 * r, 2 * r);
   }
   c.restore();
 }
@@ -184,8 +221,10 @@ export function monolith(c, t, o = {}) {
   cloth(c, lx, ly, K, rect, { spread: 0.82, weaveAlpha: 0.34 * K * (1 - rr) });
   weaveOver(c, rect, { pitch, alpha: rr * K });
   c.restore();
-  // 碑的一圈亮边
-  c.save(); c.globalAlpha = K; c.strokeStyle = rgba(C.lampHot, 0.5); c.lineWidth = 2; c.strokeRect(x - 1, y - 1, w + 2, h + 2); c.restore();
+  // 碑的一圈亮边：宽镜头（R1d）里是碑的轮廓，推近看织纹时淡掉——它在布面的平面坐标里，
+  // 推到几十倍会被放大成一条巨大的亮框
+  const frameA = K * (1 - rr);
+  if (frameA > 0.01) { c.save(); c.globalAlpha = frameA; c.strokeStyle = rgba(C.lampHot, 0.5); c.lineWidth = 2; c.strokeRect(x - 1, y - 1, w + 2, h + 2); c.restore(); }
   // 底边落地：把碑坐在地上，别飘
   c.save(); c.globalCompositeOperation = 'lighter';
   c.fillStyle = rad(c, cx, base + 22, w * 1.35, [[0, rgba(C.lampDeep, 0.28 * K)], [1, rgba(C.lampDeep, 0)]]);
