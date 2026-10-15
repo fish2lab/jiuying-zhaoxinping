@@ -7,17 +7,17 @@
 // 画稿用的就是成品影人的部件表（src/puppet/wusheng.js）：草图上画什么，最后就是什么，
 // 中途不换形，观众从第一笔看到它成为一个人。成品不用 wusheng 在布上投影那一套（那是「影子」，
 // 带半影和放大），这里按同一张部件表自己拼成「透光的形」，部件坐标一致。
-import { clamp, lerp, TAU, hash } from '../engine/time.js';
+import { clamp, lerp, TAU, hash, rng, fbm1 } from '../engine/time.js';
 import { C, rgba, mixHex } from '../engine/tokens.js';
-import { layer, reset, circle, addPoly, strokeOutline, polyPath, apply } from '../engine/paint.js';
-import { PARTS, POMPOM, RIBBON, solve, rodAnchors } from '../puppet/wusheng.js';
+import { layer, reset, spline, polyPath, apply } from '../engine/paint.js';
+import { PARTS, solve, rodAnchors } from '../puppet/wusheng.js';
 import { POSE_STAND } from '../art/stage.js';
-import { fill } from '../puppet/carve.js';
+import { inside, cloudCurl, crescent } from '../puppet/carve.js';
+import { LINE, LINE_SOFT } from './bench.js';
 
 // 亮子在画面里的位置：一块竖着的皮，灯在皮后面偏左上
 export const SHEET = { x: 556, y: 118, w: 792, h: 700 };
 export const LIGHT = { x: SHEET.x + SHEET.w * 0.42, y: SHEET.y + SHEET.h * 0.40 };
-const HIDE = { x: 26, y: 30, w: SHEET.w - 52, h: SHEET.h - 60, r: 16 };
 export const PUPPET = { y: 796, s: 0.62 };
 export const ROOTX = SHEET.x + SHEET.w * 0.54;
 
@@ -60,210 +60,249 @@ function hc(i) { const h = design().holes[i]; let x = 0, y = 0; for (const q of 
 export const holeCenter = i => { const n = design().holes.length; return hc(clamp(i | 0, 0, n - 1)); };
 export const holeR = i => { const h = design().holes[clamp(i | 0, 0, design().holes.length - 1)], c0 = hc(i | 0); let r = 0; for (const q of h.poly) r = Math.max(r, Math.hypot(q[0] - c0[0], q[1] - c0[1])); return r; };
 
-// 皮的织纹（一次性生成，之后只当贴图）
-let grain = null;
-function grainPat(g) {
-  if (!grain) {
-    const { cv, c: x } = layer(128, 128); x.fillStyle = '#fff'; x.fillRect(0, 0, 128, 128);
-    for (let i = 0; i < 700; i++) { const px = hash(i, 21) * 128, py = hash(i, 22) * 128, l = 3 + hash(i, 23) * 10, a = hash(i, 24) * TAU; x.strokeStyle = `rgba(70,45,20,${0.05 + 0.1 * hash(i, 25)})`; x.lineWidth = 0.7 + hash(i, 26) * 1.1; x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke(); }
-    grain = cv;
+// ---------- 皮的纹理：二维值噪声，载入时烤一次，之后只当贴图 ----------
+const vn2 = (x, y, s) => {
+  const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+  const h = (i, j) => hash(i + j * 4099, s);
+  return lerp(lerp(h(ix, iy), h(ix + 1, iy), ux), lerp(h(ix, iy + 1), h(ix + 1, iy + 1), ux), uy);
+};
+const fbm2 = (x, y, s) => vn2(x, y, s) * 0.55 + vn2(x * 2.03, y * 2.03, s + 7) * 0.28 + vn2(x * 4.1, y * 4.1, s + 13) * 0.17;
+const rgb = hex => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+let TEX = null;
+// 白底上的低对比斑块和纤维：multiply 叠到皮上。斑块是大尺度 fbm，纤维沿一个缓慢转向的流场
+function hideTex() {
+  if (TEX) return TEX;
+  const sw = SHEET.w >> 1, sh = SHEET.h >> 1, small = layer(sw, sh), img = small.c.createImageData(sw, sh), d = img.data, [br, bg, bb] = rgb(C.hideThick);
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+    const big = fbm2(x / 46, y / 46, 3), mid = fbm2(x / 11, y / 13, 9), k = clamp(0.44 * Math.max(0, big - 0.42) + 0.07 * mid), i = (y * sw + x) * 4;
+    d[i] = lerp(255, br, k); d[i + 1] = lerp(255, bg, k); d[i + 2] = lerp(255, bb, k); d[i + 3] = 255;
   }
-  return g.createPattern(grain, 'repeat');
+  small.c.putImageData(img, 0, 0);
+  const T = layer(SHEET.w, SHEET.h), g = T.c; g.drawImage(small.cv, 0, 0, SHEET.w, SHEET.h);
+  const R = rng(77); g.lineCap = 'round';
+  for (let i = 0; i < 2600; i++) {
+    const x = R() * SHEET.w, y = R() * SHEET.h, a = (fbm2(x / 260, y / 260, 5) - 0.5) * 3.2 + 0.4, L = 8 + R() * 26, bend = (R() - 0.5) * 10;
+    g.strokeStyle = rgba(C.hideThick, 0.05 + 0.08 * R()); g.lineWidth = 0.6 + R() * 0.9;
+    g.beginPath(); g.moveTo(x, y);
+    g.quadraticCurveTo(x + Math.cos(a) * L / 2 - Math.sin(a) * bend, y + Math.sin(a) * L / 2 + Math.cos(a) * bend, x + Math.cos(a) * L, y + Math.sin(a) * L); g.stroke();
+  }
+  TEX = T.cv; return TEX;
 }
-
-// ---------- 背光的亮子 ----------
-export function litSheet(c, k = 1, alpha = 1) {
-  const R = SHEET;
-  c.save(); c.globalAlpha = alpha;
-  const g = c.createRadialGradient(LIGHT.x, LIGHT.y, 0, LIGHT.x, LIGHT.y, 660);
-  g.addColorStop(0, '#fbf1d8'); g.addColorStop(0.34, C.cloth); g.addColorStop(0.72, C.clothMid); g.addColorStop(1, '#6e5334');
-  c.save(); c.beginPath(); c.roundRect(R.x, R.y, R.w, R.h, 18); c.clip();
-  c.globalAlpha = alpha * clamp(k); c.fillStyle = g; c.fillRect(R.x, R.y, R.w, R.h);
-  c.restore();
-  c.save(); c.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 3; i++) { const pad = 24 + i * 38; c.globalAlpha = alpha * clamp(k) * (0.15 - i * 0.042); c.fillStyle = i === 0 ? C.lampHot : C.lamp; c.beginPath(); c.roundRect(R.x - pad, R.y - pad, R.w + 2 * pad, R.h + 2 * pad, 24 + pad * 0.5); c.fill(); }
-  c.restore(); c.restore();
-}
-
-// ---------- 皮 ------------------------------------------------------------------
-// 依次画：皮膜（厚度、皱纹、上沿刮走）→ 画稿线 → 镂空 → 刀口边 → 上色。整张离屏层最后贴到布上。
-function film(l, st) {
-  const thin = clamp(st.thin || 0), wrinkle = clamp(st.wrinkle ?? 1), drag = clamp(st.drag || 0), alpha = clamp(st.film ?? 1);
-  const base = mixHex(C.hideThick, C.hide, thin), a = lerp(0.96, 0.5, thin) * alpha;
-  l.save();
-  l.globalAlpha = a; l.fillStyle = base; l.beginPath(); l.roundRect(HIDE.x, HIDE.y, HIDE.w, HIDE.h, HIDE.r); l.fill();
-  l.globalCompositeOperation = 'multiply'; l.globalAlpha = a * 0.55; l.fillStyle = grainPat(l); l.fillRect(HIDE.x, HIDE.y, HIDE.w, HIDE.h);
-  if (wrinkle > 0.01) {
-    l.save(); l.beginPath(); l.roundRect(HIDE.x, HIDE.y, HIDE.w, HIDE.h, HIDE.r); l.clip();
-    for (let i = 0; i < 8; i++) {
-      const yy = HIDE.y + HIDE.h * (0.10 + i * 0.11), amp = 9 + 7 * hash(i, 41);
-      l.globalAlpha = a * 0.32 * wrinkle; l.strokeStyle = rgba(C.hideThick, 1); l.lineWidth = 9 + 6 * hash(i, 42);
-      l.beginPath(); for (let x = HIDE.x; x <= HIDE.x + HIDE.w; x += 26) l.lineTo(x, yy + Math.sin((x - HIDE.x) * 0.014 + i) * amp);
-      l.stroke();
+let CREASE = null;
+// 皱褶：几条长短不一、走向不一的折痕，每条三遍由宽到窄叠出软边
+function creases() {
+  if (CREASE) return CREASE;
+  const T = layer(SHEET.w, SHEET.h), g = T.c, R = rng(31); g.lineCap = 'round'; g.lineJoin = 'round';
+  for (let i = 0; i < 11; i++) {
+    let x = 60 + R() * (SHEET.w - 120), y = 60 + R() * (SHEET.h - 120), a = (R() - 0.5) * 2.4 + (i % 3) * 0.9;
+    const pts = [[x, y]], n = 10 + Math.floor(R() * 14), seed = 200 + i;
+    for (let k = 0; k < n; k++) { a += 0.35 * fbm1(k * 0.6, seed); x += Math.cos(a) * 16; y += Math.sin(a) * 16; pts.push([x, y]); }
+    const f = 0.6 + 0.6 * R();
+    for (const [w, al] of [[16, 0.03], [7, 0.04], [2, 0.06]]) {
+      g.strokeStyle = rgba(C.night, al * f); g.lineWidth = w;
+      g.beginPath(); pts.forEach((q, j) => j ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.stroke();
     }
-    l.restore();
   }
-  // 上沿被刮走
-  l.globalCompositeOperation = 'destination-out';
-  const N = 34, cw = HIDE.w / N, front = drag * N;
-  for (let i = 0; i < N; i++) {
-    const gone = 1 - clamp(i + 1.15 - front); if (gone <= 0.01) continue;
-    l.globalAlpha = gone * 0.98; l.fillStyle = '#000';
-    l.beginPath(); l.roundRect(HIDE.x + i * cw - 0.5, HIDE.y - 2, cw + 1, HIDE.h * 0.07 + 6 * hash(i, 51), 3); l.fill();
+  CREASE = T.cv; return CREASE;
+}
+
+// ---------- 绷架：木框、皮的外形、穿绳的孔 ----------
+// 皮的外形（皮局部坐标）：四边按绳孔走，两孔之间被绳拉出向里凹的弧，四角剪掉
+const PAD = 44, BAR = 30;
+export const FRAME = { x: SHEET.x - PAD, y: SHEET.y - PAD, w: SHEET.w + 2 * PAD, h: SHEET.h + 2 * PAD };
+const { HOLES: LACE, OUTLINE } = (() => {
+  const x0 = 16, y0 = 14, x1 = SHEET.w - 16, y1 = SHEET.h - 14, holes = [], pts = [];
+  const edge = (ax, ay, bx, by, nx, ny, n, seed) => {
+    for (let i = 0; i < n; i++) {
+      const u = (i + 0.5) / n, px = lerp(ax, bx, u), py = lerp(ay, by, u), j = 4 * (hash(i, seed) - 0.5);
+      const hp = [px + nx * (2 + j), py + ny * (2 + j)];
+      holes.push({ at: [hp[0] - nx * 9, hp[1] - ny * 9], n: [nx, ny] }); pts.push(hp);
+      if (i < n - 1) { const v = (i + 1) / n, s = 4 + 5 * hash(i, seed + 1); pts.push([lerp(ax, bx, v) - nx * s, lerp(ay, by, v) - ny * s]); }
+    }
+  };
+  edge(x0 + 40, y0, x1 - 40, y0, 0, -1, 11, 1); pts.push([x1 - 8, y0 + 14]);
+  edge(x1, y0 + 40, x1, y1 - 40, 1, 0, 10, 2); pts.push([x1 - 14, y1 - 8]);
+  edge(x1 - 40, y1, x0 + 40, y1, 0, 1, 11, 3); pts.push([x0 + 8, y1 - 14]);
+  edge(x0, y1 - 40, x0, y0 + 40, -1, 0, 10, 4); pts.push([x0 + 14, y0 + 8]);
+  return { HOLES: holes, OUTLINE: spline(pts, 8, true) };
+})();
+const HIDEPATH = polyPath(OUTLINE);
+
+// 屋里的灯：灯在皮后面，框的四周只漏出一点暖光
+export function roomSpill(c, x, y, r, a) {
+  if (a <= 0) return;
+  c.save(); c.globalCompositeOperation = 'lighter';
+  const g = c.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, rgba(C.lamp, a)); g.addColorStop(0.45, rgba(C.lampDeep, a * 0.35)); g.addColorStop(1, rgba(C.lampDeep, 0));
+  c.fillStyle = g; c.fillRect(x - r, y - r, 2 * r, 2 * r); c.restore();
+}
+// 皮剪下来以后，框里直接看见背后的灯
+export function backlight(c, a) {
+  if (a <= 0) return;
+  c.save(); c.globalAlpha = clamp(a); c.beginPath(); c.rect(FRAME.x, FRAME.y, FRAME.w, FRAME.h); c.clip();
+  const g = c.createRadialGradient(LIGHT.x, LIGHT.y, 0, LIGHT.x, LIGHT.y, 720);
+  g.addColorStop(0, C.lampHot); g.addColorStop(0.3, C.cloth); g.addColorStop(0.7, C.clothMid); g.addColorStop(1, C.clothEdge);
+  c.fillStyle = g; c.fillRect(FRAME.x, FRAME.y, FRAME.w, FRAME.h); c.restore();
+}
+// 木框：四根方木，正对镜头。暗木身，骨色细线勾边，两条木纹线
+export function stretcher(c, a = 1) {
+  if (a <= 0) return;
+  const { x, y, w, h } = FRAME, bars = [
+    [x - BAR, y - BAR, BAR, h + 2 * BAR, 'v'], [x + w, y - BAR, BAR, h + 2 * BAR, 'v'],
+    [x, y - BAR, w, BAR, 'h'], [x, y + h, w, BAR, 'h'],
+  ];
+  c.save(); c.globalAlpha = a;
+  for (const [bx, by, bw, bh, o] of bars) {
+    c.fillStyle = C.night2; c.fillRect(bx, by, bw, bh);
+    c.strokeStyle = LINE(1); c.lineWidth = 1.2; c.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+    c.strokeStyle = LINE_SOFT(1); c.lineWidth = 1;
+    for (let i = 1; i <= 2; i++) {
+      c.beginPath();
+      if (o === 'v') { const xx = bx + bw * i / 3; for (let yy = by; yy <= by + bh; yy += 24) c.lineTo(xx + 2.2 * fbm1(yy * 0.01, i + bx), yy); }
+      else { const yy = by + bh * i / 3; for (let xx = bx; xx <= bx + bw; xx += 24) c.lineTo(xx, yy + 2.2 * fbm1(xx * 0.01, i + by)); }
+      c.stroke();
+    }
   }
-  // 边缘一圈先薄下去
-  l.globalAlpha = thin * 0.5; l.beginPath();
-  l.roundRect(HIDE.x - 4, HIDE.y - 4, HIDE.w + 8, HIDE.h + 8, HIDE.r + 4);
-  l.roundRect(HIDE.x + 22, HIDE.y + 22, HIDE.w - 44, HIDE.h - 44, HIDE.r); l.fill('evenodd');
-  l.globalCompositeOperation = 'source-over'; l.globalAlpha = 0.75 * alpha;
-  l.strokeStyle = rgba(C.hideThick, 0.9); l.lineWidth = 2.4; l.beginPath(); l.roundRect(HIDE.x, HIDE.y, HIDE.w, HIDE.h, HIDE.r); l.stroke();
+  c.restore();
+}
+// 绳：每个绳孔一根，斜着拉到框的内沿，相邻两根交错
+export function laces(c, a = 1) {
+  if (a <= 0) return;
+  c.save(); c.globalAlpha = clamp(a); c.lineCap = 'round';
+  LACE.forEach(({ at, n }, i) => {
+    const p = [SHEET.x + at[0], SHEET.y + at[1]], sh = (i % 2 ? 1 : -1) * 16;
+    const q = n[0] ? [n[0] > 0 ? FRAME.x + FRAME.w : FRAME.x, p[1] + sh] : [p[0] + sh, n[1] > 0 ? FRAME.y + FRAME.h : FRAME.y];
+    c.strokeStyle = rgba(C.bone, 0.55); c.lineWidth = 1.3; c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(q[0], q[1]); c.stroke();
+    c.fillStyle = C.night; c.beginPath(); c.arc(p[0], p[1], 3.2, 0, TAU); c.fill();
+    c.strokeStyle = LINE(1.4); c.lineWidth = 1; c.stroke();
+    c.fillStyle = rgba(C.bone, 0.6); c.fillRect(q[0] - 2, q[1] - 2, 4, 4);
+  });
+  c.restore();
+}
+
+// ---------- 皮透光 ----------
+// th 是刮薄的程度（0 厚、1 透）：厚处深褐几乎不透，刮薄后是琥珀色，正对灯的中心最亮
+function trans(th, k) {
+  const dim = u => mixHex(u, C.night, (1 - k) * 0.85);
+  return [
+    dim(mixHex(mixHex(C.hideThick, C.night, 0.1), mixHex(C.hide, C.hideThick, 0.28), th)),
+    dim(mixHex(mixHex(C.hideThick, C.night, 0.42), mixHex(C.hide, C.hideThick, 0.55), th)),
+    dim(mixHex(mixHex(C.hideThick, C.night, 0.78), mixHex(C.hideThick, C.night, 0.3), th)),
+  ];
+}
+function transFill(l, th, k, cx, cy, r) {
+  const [a, b, e] = trans(th, k), g = l.createRadialGradient(cx, cy, 0, cx, cy, r);
+  g.addColorStop(0, a); g.addColorStop(0.45, b); g.addColorStop(1, e); return g;
+}
+const LL = () => [LIGHT.x - SHEET.x, LIGHT.y - SHEET.y];
+let L1 = null, L2 = null, LM = null, PL = null;
+function film(l, st) {
+  const k = st.k ?? 1, soak = clamp(st.soak ?? 1), thin = clamp(st.thin || 0), drag = clamp(st.drag || 0), wrinkle = clamp(st.wrinkle ?? 1), [lx, ly] = LL();
+  l.save(); l.clip(HIDEPATH);
+  l.fillStyle = transFill(l, 0.16 * soak, k, lx, ly, 640); l.fillRect(0, 0, SHEET.w, SHEET.h);
+  // 刮过的地方：另画一层更薄的皮，用横向渐变当遮罩，只留刮刀走过的那一边
+  if (drag > 0) {
+    if (!L2) L2 = layer(SHEET.w, SHEET.h);
+    const g = L2.c; reset(g); g.clearRect(0, 0, SHEET.w, SHEET.h);
+    g.fillStyle = transFill(g, thin, k, lx, ly, 640); g.fillRect(0, 0, SHEET.w, SHEET.h);
+    const fx = lerp(-60, SHEET.w + 60, drag), m = g.createLinearGradient(fx - 50, 0, fx + 10, 0);
+    m.addColorStop(0, rgba(C.night, 1)); m.addColorStop(1, rgba(C.night, 0));
+    g.globalCompositeOperation = 'destination-in'; g.fillStyle = m; g.fillRect(0, 0, SHEET.w, SHEET.h);
+    l.drawImage(L2.cv, 0, 0);
+  }
+  l.globalCompositeOperation = 'multiply'; l.globalAlpha = lerp(1, 0.6, thin); l.drawImage(hideTex(), 0, 0);
+  l.globalCompositeOperation = 'source-over';
+  if (wrinkle > 0.01) { l.globalAlpha = wrinkle; l.drawImage(creases(), 0, 0); }
+  // 边上一圈没刮到，留厚
+  l.globalAlpha = 0.5; l.strokeStyle = rgba(C.hideThick, 0.9); l.lineWidth = 22; l.stroke(HIDEPATH);
+  l.globalAlpha = 0.6; l.strokeStyle = C.night; l.lineWidth = 3; l.stroke(HIDEPATH);
   l.restore();
 }
-// 稿线与镂空都画在「皮局部」坐标系里（design 给的是屏幕坐标，减掉 SHEET 原点）
 const loc = P => P.map(q => [q[0] - SHEET.x, q[1] - SHEET.y]);
-function pathOf(pts, closed) { const P = new Path2D(); pts.forEach((q, i) => i ? P.lineTo(q[0], q[1]) : P.moveTo(q[0], q[1])); if (closed) P.closePath(); return P; }
-// 画稿：先描外形轮廓，再描每一处镂空的纹样；镂刻到位的孔里面亮起来（光透过去）
-function drawDesign(l, lineP, holeP) {
-  const D = design(), n = D.lines.length;
-  l.save(); l.lineJoin = 'round'; l.lineCap = 'round';
-  // 轮廓线（画稿阶段最先出来，一直留着）
+function pathOf(pts, closed = true, P = new Path2D()) { pts.forEach((q, i) => i ? P.lineTo(q[0], q[1]) : P.moveTo(q[0], q[1])); if (closed) P.closePath(); return P; }
+// 画稿：先描外形轮廓，再描每一处镂空的纹样
+function drawDesign(l, lineP) {
+  const D = design(), n = D.lines.length, N = n + D.contours.length;
+  l.save(); l.lineJoin = 'round'; l.lineCap = 'round'; l.strokeStyle = C.black;
   for (let ci = 0; ci < D.contours.length; ci++) {
-    const L = D.contours[ci], p = clamp(lineP * (D.lines.length + D.contours.length) - ci); if (p <= 0) continue;
+    const L = D.contours[ci], p = clamp(lineP * N - ci); if (p <= 0) continue;
     const pts = loc(L.pts), seg = p >= 1 ? pts : pts.slice(0, Math.max(2, Math.round(pts.length * p)));
-    l.globalAlpha = clamp(lineP * (D.lines.length + D.contours.length) - ci) * 0.66;
-    l.strokeStyle = rgba(C.black, 1); l.lineWidth = 2.6; l.stroke(pathOf(seg, L.closed && p >= 1));
+    l.globalAlpha = p * 0.8; l.lineWidth = 2.6; l.stroke(pathOf(seg, L.closed && p >= 1));
   }
-  // 镂空纹样的稿线，一条条描
   for (let i = 0; i < n; i++) {
     const L = D.lines[i], p = clamp(lineP * n - i); if (p <= 0) continue;
     const pts = loc(L.pts), seg = p >= 1 ? pts : pts.slice(0, Math.max(2, Math.round(pts.length * p)));
-    l.globalAlpha = clamp(lineP * n - i) * 0.62;
-    l.strokeStyle = rgba(C.black, 1); l.lineWidth = L.w; l.stroke(pathOf(seg, L.closed && p >= 1));
+    l.globalAlpha = p * 0.7; l.lineWidth = L.w; l.stroke(pathOf(seg, L.closed && p >= 1));
   }
   l.restore();
 }
-// 镂空把孔挖透：destination-out 挖掉皮膜，再在孔里补一层暖光（背光透过来）
+// 镂空：孔里直接是背后的灯光，边缘利落，不加光晕
+function holeFill(l, cx, cy, r) {
+  const g = l.createRadialGradient(cx, cy, 0, cx, cy, r);
+  g.addColorStop(0, C.cloth); g.addColorStop(0.5, C.lampHot); g.addColorStop(1, C.lamp); return g;
+}
 function punch(l, holeP) {
-  const D = design(), n = D.holes.length;
-  l.save();
-  for (let i = 0; i < n; i++) {
+  const D = design(), [lx, ly] = LL();
+  l.save(); l.fillStyle = holeFill(l, lx, ly, 720);
+  for (let i = 0; i < D.holes.length; i++) {
     const p = clamp(holeP - i); if (p <= 0) continue;
-    const hp = loc(D.holes[i].poly), c0 = loc([holeCenter(i)])[0];
-    l.save(); l.translate(c0[0], c0[1]); l.scale(lerp(0.5, 1, p), lerp(0.5, 1, p)); l.translate(-c0[0], -c0[1]);
-    l.globalCompositeOperation = 'destination-out'; l.globalAlpha = 1; l.fillStyle = '#000'; l.fill(pathOf(hp, true)); l.restore();
-  }
-  // 孔里透出来的光
-  l.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < n; i++) {
-    const p = clamp(holeP - i); if (p <= 0) continue;
-    const c0 = loc([holeCenter(i)])[0], r = Math.max(6, holeR(i) * 1.05);
-    const g = l.createRadialGradient(c0[0], c0[1], 0, c0[0], c0[1], r);
-    g.addColorStop(0, rgba('#fff6e2', 0.55 * p)); g.addColorStop(0.6, rgba(C.lampHot, 0.22 * p)); g.addColorStop(1, rgba(C.lamp, 0));
-    l.globalAlpha = 1; l.fillStyle = g; l.fillRect(c0[0] - r, c0[1] - r, 2 * r, 2 * r);
+    const c0 = loc([holeCenter(i)])[0], s = lerp(0.4, 1, p);
+    l.save(); l.translate(c0[0], c0[1]); l.scale(s, s); l.translate(-c0[0], -c0[1]);
+    l.fill(pathOf(loc(D.holes[i].poly))); l.restore();
   }
   l.restore();
 }
 function cutEdges(l, holeP) {
-  const D = design(), n = D.holes.length;
-  l.save(); l.globalCompositeOperation = 'source-over';
-  for (let i = 0; i < n; i++) {
-    const p = clamp(holeP - i); if (p <= 0.15) continue;
-    l.globalAlpha = (p - 0.15) / 0.85 * 0.7; l.strokeStyle = rgba(C.black, 0.9); l.lineWidth = 1.6;
-    l.stroke(pathOf(loc(D.holes[i].poly), true));
+  const D = design();
+  l.save(); l.strokeStyle = C.black; l.lineWidth = 1.2; l.lineJoin = 'round';
+  for (let i = 0; i < D.holes.length; i++) {
+    const p = clamp(holeP - i); if (p <= 0.6) continue;
+    l.globalAlpha = (p - 0.6) / 0.4 * 0.8; l.stroke(pathOf(loc(D.holes[i].poly)));
   }
   l.restore();
 }
-// 上色：四种透明颜料一遍一遍刷。source-atop 只染在皮上，孔不动
+// 涂彩：透明颜料 multiply 进透光的皮，孔不染
 function pigment(l, colors) {
   const cols = [C.red, C.yellow, C.green, C.black], D = design();
-  l.save();
+  l.save(); l.globalCompositeOperation = 'multiply';
   for (let i = 0; i < 4; i++) {
     const a = colors[i]; if (a <= 0) continue;
-    l.globalCompositeOperation = 'source-atop'; l.globalAlpha = clamp(a) * (i === 3 ? 0.62 : 0.82); l.fillStyle = cols[i];
+    l.globalAlpha = clamp(a) * (i === 3 ? 0.7 : 0.9); l.fillStyle = cols[i];
     for (const f of D.fills) if (f.color === cols[i]) {
-      const path = pathOf(loc(f.poly), true); for (const h of f.holes) path.addPath(pathOf(loc(h), true));
+      const path = pathOf(loc(f.poly)); for (const h of f.holes) pathOf(loc(h), true, path);
       l.fill(path, 'evenodd');
     }
   }
   l.restore();
 }
+// 缀结合成：影人以外的皮剪掉（cut 0..1）
+function cutaway(l, cut) {
+  if (cut <= 0) return;
+  if (!LM) LM = layer(SHEET.w, SHEET.h);
+  const m = LM.c; reset(m); m.fillStyle = C.night; m.fillRect(0, 0, SHEET.w, SHEET.h);
+  m.globalCompositeOperation = 'destination-out'; for (const L of design().contours) m.fill(pathOf(loc(L.pts)));
+  l.save(); l.globalCompositeOperation = 'destination-out'; l.globalAlpha = clamp(cut); l.drawImage(LM.cv, 0, 0); l.restore();
+}
 export function hideCraft(c, st = {}) {
-  const { lineP = 1, holeP = 0, colors = [0, 0, 0, 0], alpha = 1, reveal = 1 } = st;
-  if (alpha <= 0 || reveal <= 0) return;
-  const L = layer(SHEET.w, SHEET.h), l = L.c; reset(l);
+  const { lineP = 1, holeP = 0, colors = [0, 0, 0, 0], alpha = 1, cut = 0 } = st;
+  if (alpha <= 0) return;
+  if (!L1) L1 = layer(SHEET.w, SHEET.h);
+  const l = L1.c; reset(l); l.clearRect(0, 0, SHEET.w, SHEET.h);
   film(l, st);
-  if (holeP > 0) punch(l, holeP);
-  pigment(l, colors);                     // 色在刻线之下，线到最后仍是干净的墨色
-  drawDesign(l, lineP, holeP);
-  if (holeP > 0) cutEdges(l, holeP);
-  c.save(); c.globalAlpha = clamp(alpha) * clamp(reveal); c.drawImage(L.cv, SHEET.x, SHEET.y); c.restore();
+  pigment(l, colors);
+  drawDesign(l, lineP);
+  if (holeP > 0) { punch(l, holeP); cutEdges(l, holeP); }
+  cutaway(l, cut);
+  c.save(); c.globalAlpha = clamp(alpha); c.drawImage(L1.cv, SHEET.x, SHEET.y); c.restore();
 }
-// 孔挖开之后，光透出来的那一层（画在布上，不再动皮）
-export function holesLight(c, holeP, o = {}) {
-  const { alpha = 1 } = o; if (holeP <= 0 || alpha <= 0) return;
-  const D = design();
-  c.save(); c.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < D.holes.length; i++) {
-    const p = clamp(holeP - i); if (p <= 0) continue;
-    const ct = holeCenter(i), r = Math.max(16, holeR(i) * 2.2);
-    const g = c.createRadialGradient(ct[0], ct[1], 0, ct[0], ct[1], r);
-    g.addColorStop(0, rgba('#fff6e2', 0.55 * p * alpha)); g.addColorStop(0.5, rgba(C.lampHot, 0.24 * p * alpha)); g.addColorStop(1, rgba(C.lamp, 0));
-    c.fillStyle = g; c.fillRect(ct[0] - r, ct[1] - r, 2 * r, 2 * r);
+// 线结：关节上一个小疙瘩
+export function knots(c, a) {
+  if (a <= 0) return;
+  c.save(); c.globalAlpha = clamp(a);
+  for (const j of joints()) {
+    c.fillStyle = C.black; c.beginPath(); c.arc(j.at[0], j.at[1], 5.5, 0, TAU); c.fill();
+    c.strokeStyle = LINE(1.6); c.lineWidth = 1; c.stroke();
   }
-  c.restore();
-}
-// 刮下来的皮屑
-export function scraps(c, amount, o = {}) {
-  const { alpha = 1 } = o, n = Math.round(clamp(amount) * 46);
-  c.save(); c.fillStyle = C.hideThick;
-  for (let i = 0; i < n; i++) {
-    const a = hash(i, 61), b = hash(i, 62), g = hash(i, 63);
-    const x = SHEET.x + 70 + a * (SHEET.w - 140), y = SHEET.y + SHEET.h - 20 - b * 26;
-    c.save(); c.translate(x, y); c.rotate((g - 0.5) * 2.4); c.globalAlpha = alpha * (0.45 + 0.45 * hash(i, 64));
-    c.fillRect(-4 - 5 * a, -1.6, 8 + 10 * a, 3 + 2 * g); c.restore();
-  }
-  c.restore();
-}
-
-// ---------- 拼起来的影人（透光的皮，不是布上的影子） ----------
-export function figure(c, o = {}) {
-  const { alpha = 1, reveal = 1, ribbon = 0, glow = 1, knots = 0, pompom = 1 } = o; if (alpha <= 0) return;
-  const M = solve({ x: ROOTX, y: PUPPET.y, s: PUPPET.s, a: POSE_STAND }), show = reveal * ORDER.length;
-  c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = alpha * 0.14 * glow;
-  const gg = c.createRadialGradient(ROOTX, PUPPET.y - 300, 0, ROOTX, PUPPET.y - 300, 400);
-  gg.addColorStop(0, rgba(C.lampHot, 0.65)); gg.addColorStop(1, rgba(C.lamp, 0)); c.fillStyle = gg;
-  c.fillRect(ROOTX - 400, PUPPET.y - 700, 800, 760); c.restore();
-  c.save(); c.globalAlpha = alpha; c.globalCompositeOperation = 'multiply'; c.lineJoin = 'round'; c.lineCap = 'round';
-  for (let i = 0; i < ORDER.length; i++) {
-    const k = ORDER[i], p = PARTS[k], a = clamp(show - i); if (a <= 0) break;
-    c.save(); c.globalAlpha = alpha * a; c.transform(...M[k]);
-    const body = addPoly(new Path2D(), p.poly); for (const h of p.holes) addPoly(body, h);
-    c.fillStyle = p.color; c.fill(body, 'evenodd');
-    if (p.extra) { c.save(); c.clip(body, 'evenodd'); for (const x of p.extra) { c.fillStyle = x.color; c.fill(addPoly(new Path2D(), x.poly)); } c.restore(); }
-    c.strokeStyle = rgba(C.black, 0.85); c.lineWidth = 3.2; c.stroke(addPoly(new Path2D(), p.poly));
-    c.strokeStyle = rgba(C.black, 0.35); c.lineWidth = 1.6; for (const h of p.holes) c.stroke(addPoly(new Path2D(), h));
-    if (k === 'head') drawFace(c);
-    c.restore();
-  }
-  if (knots > 0) {
-    c.save(); c.globalAlpha = alpha * clamp(knots); c.fillStyle = rgba(C.black, 0.92);
-    for (const k of ORDER) { const p = PARTS[k]; if (!p.parent) continue; c.save(); c.transform(...M[k]); c.beginPath(); c.arc(p.pivot[0], p.pivot[1], 6, 0, TAU); c.fill(); c.restore(); }
-    c.restore();
-  }
-  c.save(); c.globalAlpha = alpha * clamp(pompom); c.transform(...M.head); c.fillStyle = C.black;
-  c.beginPath(); c.arc(POMPOM.at[0], POMPOM.at[1], POMPOM.r, 0, TAU); c.fill();
-  c.lineWidth = 7; c.strokeStyle = C.black; c.beginPath(); c.moveTo(...POMPOM.stem[0]); c.lineTo(...POMPOM.stem[1]); c.stroke();
-  const rb = []; for (let i = 0; i <= 14; i++) { const u = i / 14; rb.push([RIBBON.root[0] + 30 * u + ribbon * 70 * u * u, RIBBON.root[1] + RIBBON.len * u]); }
-  c.fill(addPoly(new Path2D(), strokeOutline(rb, u => 16 - 8 * u)));
-  c.restore();
-  c.restore();
-}
-function drawFace(c) {
-  c.save(); c.globalCompositeOperation = 'source-over';
-  c.fillStyle = rgba('#f6ead2', 0.92); c.fill(polyPath(FACE));
-  c.strokeStyle = C.black; c.lineCap = 'round';
-  for (const [pts, w] of FACE_LINES) { c.lineWidth = w; c.beginPath(); pts.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.stroke(); }
-  c.fillStyle = C.black; c.beginPath(); c.arc(-22, -803, 3.6, 0, TAU); c.fill();
   c.restore();
 }
 export function joints() {
@@ -274,54 +313,60 @@ export function joints() {
 export function rodEnds() { return rodAnchors(PM); }
 
 // ---------- R2b 的两块刀法样片 ----------
-// 同一个部位（影人的前胸那块皮）刻两遍并排，摆在背光的亮子上：
-//   望奎：刀大、线硬、孔大、留白多；南方一派：线细、孔密、镂空几乎连成一片。
-// 孔的点列由 src/puppet/carve.js 按同一套纹样生成，只改尺寸与疏密，不改纹样本身。
+// 同一块皮（影人的前胸那块）刻两遍，并排对着灯。皮是染过色的透明皮，孔里直接是灯光。
+//   望奎：几刀大的，弯月、云头、三角，刀口利落，大片的皮留着；
+//   南方一派：细密的一片花，小孔一个挨一个，中间只隔一线皮。
 const PLATE = (() => {
-  // 前胸那块皮（wusheng 的 chest 部件），缩放到 520×520 的样片里，留出边距
   const src = PARTS.chest.poly;
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
   for (const [x, y] of src) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-  const k = Math.min(400 / (x1 - x0), 420 / (y1 - y0)), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-  return src.map(([x, y]) => [260 + (x - cx) * k, 250 + (y - cy) * k]);
+  const kx = 340 / (x1 - x0), ky = 440 / (y1 - y0), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  return src.map(([x, y]) => [260 + (x - cx) * kx, 260 + (y - cy) * ky]);
 })();
-function rosette(kind) {
-  const P = new Path2D(); P.roundRect(18, 18, 484, 484, 26);
-  const poly = PLATE;
-  const holes = kind === 'wang'
-    // 望奎：五六刀就出一块，孔大、彼此离得远
-    ? [...fill(poly, 'cloud', { seed: 11, size: 46, density: 0.55, margin: 26 }),
-       ...fill(poly, 'dots', { seed: 14, size: 20, density: 0.5, margin: 24 })]
-    // 南方一派：刀走细线，孔密到几乎连成网
-    : [...fill(poly, 'cloud', { seed: 21, size: 14, density: 1.05, margin: 9 }),
-       ...fill(poly, 'wave', { seed: 23, size: 13, density: 0.8, margin: 8 }),
-       ...fill(poly, 'dots', { seed: 25, size: 6, density: 0.75, margin: 7 })];
-  return { frame: P, poly, holes, lw: kind === 'wang' ? 7.5 : 3.0 };
-}
-const ROS = { wang: rosette('wang'), south: rosette('south') };
-export function cutStyle(c, which, origin, s, o = {}) {
-  const { alpha = 1, reveal = 1, carve = 1 } = o; if (alpha <= 0) return;
-  const R = ROS[which];
-  c.save(); c.globalAlpha = alpha; c.translate(origin[0], origin[1]); c.scale(s, s);
-  // 一块挡光的皮：压暗
-  c.fillStyle = '#241a0f'; c.fill(R.frame);
-  c.save(); c.clip(R.frame);
-  c.globalAlpha = alpha * 0.45; c.globalCompositeOperation = 'multiply'; c.fillStyle = grainPat(c); c.fillRect(0, 0, 520, 520); c.restore();
-  // 镂空的孔：灯从后面透过来的亮块
-  c.save(); c.clip(R.frame); c.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < R.holes.length; i++) {
-    const p = clamp(carve * R.holes.length - i); if (p <= 0) continue;
-    const h = R.holes[i]; c.globalAlpha = alpha * p;
-    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const q of h) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
-    const cxx = (x0 + x1) / 2, cyy = (y0 + y1) / 2, rr = Math.max(10, (x1 - x0) * 0.7);
-    const g = c.createRadialGradient(cxx, cyy, 0, cxx, cyy, rr);
-    g.addColorStop(0, rgba('#fff6e2', 0.95)); g.addColorStop(0.55, rgba(C.lampHot, 0.5)); g.addColorStop(1, rgba(C.lamp, 0));
-    c.fillStyle = g; c.fillRect(x0 - 14, y0 - 14, (x1 - x0) + 28, (y1 - y0) + 28);
-    c.fillStyle = rgba('#ffeecb', 0.85); c.fill(polyPath(h));
+const PLATEPATH = polyPath(PLATE);
+const dseg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1, u = clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2); return Math.hypot(p[0] - a[0] - u * dx, p[1] - a[1] - u * dy); };
+const fits = (h, m) => h.every(p => inside(PLATE, p[0], p[1]) && PLATE.every((q, i) => dseg(p, q, PLATE[(i + 1) % PLATE.length]) >= m));
+// 四角星：钱纹那种，四个尖、腰很细
+const star = (cx, cy, r, w) => Array.from({ length: 16 }, (_, i) => { const a = (i / 16) * TAU, rr = i % 4 === 0 ? r : i % 2 ? w * 1.25 : w; return [cx + Math.cos(a) * rr, cy + Math.sin(a) * rr]; });
+const ring = (cx, cy, r, n = 12) => Array.from({ length: n }, (_, i) => [cx + r * Math.cos(i / n * TAU), cy + r * Math.sin(i / n * TAU)]);
+// 三角刀口：三条边各往里凹 bow，尖角利落
+const wedge = (P, bow) => P.flatMap((a, i) => { const b = P[(i + 1) % 3], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy); return [a, [(a[0] + b[0]) / 2 - dy / L * bow, (a[1] + b[1]) / 2 + dx / L * bow]]; });
+const WANG = (() => {
+  // 不对称地摆：右上一个大云头，左下往右上两道并行的长弯刀，左上、右下各一个三角
+  const H = [cloudCurl(300, 160, 64, -1, -2.0, 0.36)];
+  H.push(crescent(390, 530, 236, Math.PI * 1.12, Math.PI * 1.41, 32));
+  H.push(crescent(390, 530, 172, Math.PI * 1.15, Math.PI * 1.39, 22));
+  H.push(wedge([[140, 250], [212, 214], [184, 304]], -7));
+  H.push(wedge([[318, 452], [388, 398], [374, 468]], -7));
+  return H.filter(h => fits(h, 14));
+})();
+const SOUTH = (() => {
+  // 底子是钱纹网（四角星 + 圆点，星尖之间只隔一线皮），中间留一朵团花，花瓣一圈圈细刻
+  const H = [], s = 19, M = [260, 250], MR = 78, petal = (r, a, L, w) => { const o = []; for (let i = 0; i <= 10; i++) { const u = i / 10, rr = r + L * u, hw = w * Math.sin(Math.PI * u); o.push([M[0] + Math.cos(a) * rr - Math.sin(a) * hw, M[1] + Math.sin(a) * rr + Math.cos(a) * hw]); } for (let i = 9; i >= 1; i--) { const u = i / 10, rr = r + L * u, hw = w * Math.sin(Math.PI * u); o.push([M[0] + Math.cos(a) * rr + Math.sin(a) * hw, M[1] + Math.sin(a) * rr - Math.cos(a) * hw]); } return o; };
+  for (let y = 0; y < 520; y += s) for (let x = 260 % s; x < 520; x += s) {
+    if (Math.hypot(x - M[0], y - M[1]) < MR + 6) continue;
+    const a = star(x, y, 8.4, 2.4); if (fits(a, 12)) H.push(a);
+    const b = ring(x + s / 2, y + s / 2, 3.6); if (Math.hypot(x + s / 2 - M[0], y + s / 2 - M[1]) > MR + 6 && fits(b, 12)) H.push(b);
   }
-  c.restore();
-  // 刻线：留在皮上的黑线
-  c.save(); c.globalAlpha = alpha * clamp(reveal); c.strokeStyle = rgba('#0f0a06', 0.85); c.lineWidth = R.lw; c.lineJoin = 'round';
-  c.stroke(polyPath(R.poly)); c.stroke(R.frame); c.restore();
-  c.restore();
+  H.push(ring(M[0], M[1], 7));
+  for (const [r, n, L, w, off] of [[12, 8, 12, 3.4, 0], [28, 14, 14, 3.6, 0.5], [46, 20, 13, 3.4, 0], [63, 28, 11, 3, 0.5]])
+    for (let i = 0; i < n; i++) H.push(petal(r, ((i + off) / n) * TAU, L, w));
+  return H.sort((p, q) => p[0][1] - q[0][1] || p[0][0] - q[0][0]);
+})();
+export const NHOLES = { wang: WANG.length, south: SOUTH.length };
+export function cutStyle(c, which, origin, s, o = {}) {
+  const { alpha = 1, carve = 1, k = 1 } = o; if (alpha <= 0) return;
+  const holes = which === 'wang' ? WANG : SOUTH;
+  if (!PL) PL = layer(520, 520);
+  const l = PL.c; reset(l); l.clearRect(0, 0, 520, 520);
+  l.save(); l.clip(PLATEPATH);
+  l.fillStyle = transFill(l, 1, k, 260, 220, 360); l.fillRect(0, 0, 520, 520);
+  l.globalCompositeOperation = 'multiply'; l.globalAlpha = 0.6; l.drawImage(hideTex(), 140, 90, 520, 520, 0, 0, 520, 520);
+  l.globalAlpha = 0.8; l.fillStyle = C.red; l.fillRect(0, 0, 520, 520);
+  l.restore();
+  l.save(); l.globalAlpha = 0.9; l.strokeStyle = C.night; l.lineWidth = 2.4; l.lineJoin = 'round'; l.stroke(PLATEPATH); l.restore();
+  const n = holes.length, P = new Path2D();
+  for (let i = 0; i < n && carve * n - i > 0; i++) pathOf(holes[i], true, P);
+  l.fillStyle = holeFill(l, 260, 220, 380); l.fill(P);
+  c.save(); c.globalAlpha = alpha; c.translate(origin[0], origin[1]); c.scale(s, s); c.drawImage(PL.cv, 0, 0); c.restore();
 }
