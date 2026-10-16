@@ -12,11 +12,13 @@ import { solve, drawPuppet, rodAnchors } from '../puppet/wusheng.js';
 import { POSE_STAND } from './stage.js';
 
 // 场景：布（x=0 的一块平面）、吊在布后上方的灯、地面。影人贴着布，艺人站在布的背面一侧。
+// 布沿 z 居中（left = -w/2），下沿固定在 y = 300（top = 300 + h），所以改 w / h 只动上沿和两侧。
+// 灯在 x = -300：比艺人站的那块平面（-200）更靠后，所以从人背后的镜头看，灯在人之前，人是逆光剪影。
 export const SC = {
-  cloth: { left: -340, top: 800, w: 680, h: 500 },
-  lamp: [-300, 880, 0],
+  cloth: { left: -400, top: 900, w: 800, h: 600 },
+  lamp: [-300, 770, 0],
   K: 1.3,                                       // 布贴图每世界单位几个像素
-  fig: { x: -6, u: 340, feet: 440, s: 0.3 },   // 影人：离布 x、平面上的位置（u 从布左缘算）与身高
+  fig: { x: -6, u: 400, feet: 540, s: 0.3 },   // 影人：离布 x、平面上的位置（u 从布左缘算）与身高
 };
 export const CAM = { yaw: Math.PI - 0.80, pitch: 0.20, z: 1.25, at: [-170, 500, -90] };
 export const VIEW = (cam = CAM) => view(cam);
