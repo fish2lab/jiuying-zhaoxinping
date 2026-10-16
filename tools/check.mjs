@@ -43,10 +43,17 @@ const dp = Math.hypot(h.a.p[0] - h.b.p[0], h.a.p[1] - h.b.p[1]), dr = Math.abs(h
 ok(dp < 2 && dr < 0.5 && dm < 0.01, `布上的影→屏上的像素：中心差 ${dp.toFixed(2)} px，转角差 ${dr.toFixed(2)}°，放大差 ${dm.toFixed(3)}`);
 
 // 3. 接缝：影人贴上亮子之后是静止的，片名那一镜的第一帧不能跳。
-// 灯焰和呼吸每帧都在动，所以拿同一镜内相邻两帧的差当尺子，接缝不该比它大一截。
+// 灯焰是高频的：同一镜里相邻两帧的差本身就在 0.05 到 2.3 之间跳（量过），所以拿单独一对帧当尺子会碰运气。
+// 这里在片名那一镜的静止段上取一串相邻帧差，用它们的 p90 当尺子，接缝不该超过这个尺子一截。
 const g = await A.page.evaluate(async () => { const m = await import('/src/shots/A-open.js'); return m.handoff.titleAt; });
-const f = 1 / FPS, land = diff(await px(A, g - f), await px(A, g)), idle = diff(await px(A, g + 1.0), await px(A, g + 1.0 + f));
-ok(land.mean < 1.6 * idle.mean + 0.5, `贴布→片名接缝：平均差 ${land.mean.toFixed(2)}（镜内普通相邻帧 ${idle.mean.toFixed(2)}）`);
+const f = 1 / FPS;
+const a3dur = await A.page.evaluate(async () => { const m = await import('/src/plan.js'); return m.seqById('A').shots.at(-1).dur; });
+const land = diff(await px(A, g - f), await px(A, g));
+const idle = [];
+for (let i = 0; i < 16; i++) { const t = g + 1.4 + i * Math.max(0.05, (a3dur - 2.2) / 16); idle.push(diff(await px(A, t), await px(A, t + f)).mean); }
+idle.sort((a, b) => a - b);
+const ruler = idle[Math.floor(idle.length * 0.9)];
+ok(land.mean < ruler + 0.5, `贴布→片名接缝：平均差 ${land.mean.toFixed(2)}（镜内相邻帧 p90 ${ruler.toFixed(2)}，中位 ${idle[8].toFixed(2)}）`);
 // 4. 起手必须是纯黑：片尾那一镜做完之后要比「末帧 = 第 0 帧」，
 //    现在末镜还没做，先守着第 0 帧本身（有人往 A0 前面加镜头这条就会红）
 const first = await px(A, 0);

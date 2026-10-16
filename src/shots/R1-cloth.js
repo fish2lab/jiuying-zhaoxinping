@@ -13,23 +13,24 @@ import { drawTown, BOOTH } from '../art/R1-iso.js';
 
 const SEQ = seqById('R1'), T = shotStarts(SEQ), END = T.end;
 const tx = (shot, key) => SEQ.shots.find(s => s.id === shot).text[key];
-const D = id => SEQ.shots.find(s => s.id === id).dur;
 
 // ---------- 镜头 ----------
 // 对准点和缩放走单调三次插值（不过冲），滑行中途不停；朝向在 R1f 起手绕到布的正面。
 const ISO = { yaw: Math.PI / 4, pitch: 0.6 };
 const CLOTH_C = [BOOTH.x, BOOTH.y0 + BOOTH.ch / 2, BOOTH.z];
-const KEYS = [   // [段内秒, 对准点, 缩放]
+// [段内秒, 对准点, 缩放]。2026-10-16 重排：R1a/R1b/R1c 保持设计时长，R1d 12→8、R1f 11→6，
+// 所以前五个关键帧不动，R1d 和 R1f 里的四个按「落在该镜的百分之几」重新落到新时长上。
+const KEYS = [
   [0, [-1080, 0, 820], 0.56],
   [3.0, [-760, 0, 560], 0.62],
   [5.6, [-60, 0, 30], 1.12],
   [7.6, [60, 0, 10], 1.2],
   [10.4, [640, 0, 120], 1.55],
-  [13.0, [560, 0, 120], 1.3],
-  [17.5, [690, 20, 150], 1.75],
-  [21.5, [BOOTH.x, 30, BOOTH.z + 40], 2.6],
+  [12.7, [560, 0, 120], 1.3],
+  [15.7, [690, 20, 150], 1.75],
+  [18.3, [BOOTH.x, 30, BOOTH.z + 40], 2.6],
   [T.R1f, [BOOTH.x, 46, BOOTH.z + 10], 3.8],
-  [T.R1f + 3.6, CLOTH_C, 21.5],
+  [T.R1f + 2.0, CLOTH_C, 21.5],
   [END, [BOOTH.x, CLOTH_C[1] + 6, BOOTH.z], 72],
 ];
 function hermite(t, xs, ys) {
@@ -50,7 +51,7 @@ function hermite(t, xs, ys) {
 const XS = KEYS.map(k => k[0]);
 const AT = [0, 1, 2].map(j => KEYS.map(k => k[1][j])), LZ = KEYS.map(k => Math.log(k[2]));
 function camera(tau) {
-  const turn = ramp(tau, T.R1f - 0.4, T.R1f + 3.6, EASE.draw);         // 绕到布的正面
+  const turn = ramp(tau, T.R1f - 0.4, T.R1f + 2.0, EASE.draw);         // 绕到布的正面
   return { yaw: lerp(ISO.yaw, 0, turn), pitch: lerp(ISO.pitch, 0, turn), z: Math.exp(hermite(tau, XS, LZ)), at: AT.map(a => hermite(tau, XS, a)) };
 }
 
@@ -76,16 +77,16 @@ export function drawR1(c, tau, ctx) {
 
   caption(c, tx('R1a', 'cap'), win(tau, 0.8, T.R1b - 0.2, 0.5), false, 34);
   caption(c, tx('R1b', 'cap'), win(tau, T.R1b + 0.5, T.R1c - 0.2, 0.5), false);
-  // R1d：人坐定、锣响之后才出字幕
-  caption(c, tx('R1d', 'cap'), win(tau, T.R1d + 8.8, T.R1f - 0.3, 0.5), true, 28);
+  // R1d：人坐定、锣响之后才出字幕（这一句 27 字，给足 4.7 秒）
+  caption(c, tx('R1d', 'cap'), win(tau, T.R1d + 3.0, T.R1f - 0.3, 0.5), true, 28);
   if (u > 0) {
-    const d = D('R1f'), aA = win(u, 1.4, 6.0, 0.5), aB = win(u, 6.2, d - 0.4, 0.5), sc = Math.max(aA, aB);
+    const aA = win(u, 1.0, 3.2, 0.5), aB = win(u, 3.4, 5.6, 0.5), sc = Math.max(aA, aB);
     // 布面越推越亮，字幕改成墨字压在布色上
     const onCloth = clamp(ramp(u, 2.6, 4.0, EASE.sine));
     if (sc > 0) { const g = c.createLinearGradient(0, 820, 0, H); g.addColorStop(0, rgba(C.clothMid, 0)); g.addColorStop(1, rgba(onCloth > 0.5 ? C.cloth : C.night, 0.72 * sc)); c.fillStyle = g; c.fillRect(0, 820, 1920, H - 820); }
     const col = onCloth > 0.5 ? C.ink : C.bone;
     text(c, tx('R1f', 'a'), CX, 978, { size: 40, color: col, align: 'center', tracking: 0.03, alpha: aA });
     text(c, tx('R1f', 'b'), CX, 978, { size: 40, color: col, align: 'center', tracking: 0.03, alpha: aB });
-    label(c, tx('R1f', 'src'), CX, 1030, { size: 17, color: rgba(C.ink, 0.6), align: 'center', alpha: win(u, 6.8, d - 0.4, 0.5) });
+    label(c, tx('R1f', 'src'), CX, 1030, { size: 17, color: rgba(C.ink, 0.6), align: 'center', alpha: win(u, 4.2, 5.7, 0.5) });
   }
 }

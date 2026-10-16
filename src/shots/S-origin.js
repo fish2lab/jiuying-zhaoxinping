@@ -13,7 +13,6 @@ import { shotStarts, seqById } from '../plan.js';
 import { RINGS, NE, NE_LABELS, EAST, PLACES, ROUTES, GATES, PICK, proj } from '../art/map-S.js';
 
 const SEQ = seqById('S'), T = shotStarts(SEQ);
-const DUR = id => SEQ.shots.find(s => s.id === id).dur;
 const tx = (shot, key) => SEQ.shots.find(s => s.id === shot).text[key];
 
 // ---------- 路径 ----------
@@ -110,7 +109,7 @@ function lead(g, L, o, a) {
 
 // ---------- S1 各地的皮影 ----------
 function drawS1(c, tau) {
-  const d = DUR('S1');
+  const d = 11;                                                      // 设计时长，不是 plan.js 里的实际时长
   c.fillStyle = C.night; c.fillRect(0, 0, W, H);
   drawMap(c, { land: ramp(tau, 0.0, 1.2, EASE.sine), outline: ramp(tau, 0.2, 1.4, EASE.sine) });
   drawMap(c, {
@@ -140,7 +139,7 @@ function drawS1(c, tau) {
 // ---------- S2 共同的源头 ----------
 // 北方的点向冀东走，南方两派留在原处。收拢用各自的缓动，末尾汇成一点。
 function drawS2(c, tau) {
-  const d = DUR('S2');
+  const d = 9;
   c.fillStyle = C.night; c.fillRect(0, 0, W, H);
   drawMap(c, { land: 1, outline: 1 });
   const conv = ramp(tau, 0.6, 4.4, EASE.draw);
@@ -170,7 +169,7 @@ function drawS2(c, tau) {
 // ---------- S3 闯关东 ----------
 // 三条线从冀东出去，一路向北。线过处三省亮一档，出口名挂在线头上。
 function drawS3(c, tau) {
-  const d = DUR('S3');
+  const d = 11;
   c.fillStyle = C.night; c.fillRect(0, 0, W, H);
   const prov = ramp(tau, 1.6, 4.0, EASE.draw);
   drawMap(c, { land: 1, outline: 1, province: prov * 0.9, over: (g, L) => {
@@ -206,7 +205,7 @@ function drawS3(c, tau) {
 // ---------- S4 三省与望奎 ----------
 // 三省同色 → 黑龙江再亮 → 点出望奎 → 推近落定。推镜头用对数插值，越推越快才不闷。
 function drawS4(c, tau) {
-  const d = DUR('S4');
+  const d = 11;
   const HLT = proj(126.60, 45.80), WK = proj(126.50, 46.80);
   const push = ramp(tau, 5.4, 9.4, EASE.draw);
   const base = FIT(150), zk = base.k * Math.pow(2.4, push);
@@ -233,10 +232,13 @@ function drawS4(c, tau) {
   text(c, tx('S4', 'b'), CX, 948, { size: 38, color: C.bone, align: 'center', tracking: 0.04, alpha: win(tau, 6.4, d - 0.2, 0.4) });
 }
 
+// 重排后每镜都短了（S1 11→8、S2 9→6、S3 11→6、S4 11→6），下面四个函数收到的秒数还是按设计时长写的，
+// 所以在入口把镜内秒还原成设计秒：动画快慢不变、只是被压缩，末帧仍是设计末帧，不会半路截断。
+const K = { S1: 11 / 8, S2: 9 / 6, S3: 11 / 6, S4: 11 / 6 };
 export function drawS(c, tau, ctx) {
   void ctx;
-  if (tau < T.S2) return drawS1(c, tau);
-  if (tau < T.S3) return drawS2(c, tau - T.S2);
-  if (tau < T.S4) return drawS3(c, tau - T.S3);
-  return drawS4(c, tau - T.S4);
+  if (tau < T.S2) return drawS1(c, tau * K.S1);
+  if (tau < T.S3) return drawS2(c, (tau - T.S2) * K.S2);
+  if (tau < T.S4) return drawS3(c, (tau - T.S3) * K.S3);
+  return drawS4(c, (tau - T.S4) * K.S4);
 }

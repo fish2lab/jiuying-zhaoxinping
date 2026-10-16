@@ -23,7 +23,6 @@ import { shotStarts, seqById } from '../plan.js';
 
 const SEQ = seqById('R5'), T = shotStarts(SEQ);
 const tx = (shot, key) => SEQ.shots.find(s => s.id === shot).text[key];
-const DUR = id => SEQ.shots.find(s => s.id === id).dur;
 const S = (pts, step = 5) => spline(pts, step, true);
 
 // 把几层影人画进同一张透过率层，再投到布上。passes: {T, pose, only, orn, alpha}
@@ -135,8 +134,8 @@ const HEAD_COLS = [10, 130, 250, 370], HEAD_ROWS = [-130, 30, 190];
 const HEAD_TABS = HEAD_COLS.flatMap((x, ci) => HEAD_ROWS.map((z, ri) => { const s = ri * 4 + ci; return [s === PICK ? SHENG : familyTable((s * 13 + 4) % 127), x, z]; }));
 const BODY_PILE = [[SHENG, -470, -20, -0.20, 4], [DAN, -370, 40, 0.02, 34], [CHOU, -270, 100, 0.22, 64]];   // 平叠：一处摞起来，各自转一点、抬高一点
 
-function drawR5a(c, ctx, tau) {
-  const u = tau - T.R5a, V = view(CAM_A), f = flame(ctx.t);
+function drawR5a(c, ctx, u) {
+  const V = view(CAM_A), f = flame(ctx.t);
   const loom = ramp(u, 0.1, 1.3, EASE.sine);
   cloth(c, LAMP.x + f.dx, LAMP.y + f.dy, 0.9 * f.k * loom, [0, 0, W, H], { spread: 1.35 });
   lamp(c, V, ctx.t, loom, loom, LAMP3);
@@ -203,7 +202,7 @@ function drawR5a(c, ctx, tau) {
   if (lidA > 0.02) { drawLid(c, V, lidA, loom); drawHinge(c, V, loom); }
   else drawHinge(c, V, loom);
 
-  caption(c, tx('R5a', 'a'), win(u, 5.2, DUR('R5a') - 0.3, 0.5));
+  caption(c, tx('R5a', 'a'), win(u, 5.2, 10.7, 0.5));
 }
 
 // ---------- R5b 四类角 ----------
@@ -217,8 +216,8 @@ const POSE_B = {
   jing: { ...POSE_STAND, legFront: 0.32, legBack: -0.28, armFrontU: 0.86, armFrontF: 0.72 },
   chou: { ...POSE_STAND, chest: -0.05, armFrontU: 0.72, armFrontF: 1.05 },
 };
-function drawR5b(c, ctx, tau) {
-  const u = tau - T.R5b, f = flame(ctx.t);
+function drawR5b(c, ctx, u) {
+  const f = flame(ctx.t);
   cloth(c, LAMP.x + f.dx, LAMP.y + f.dy, 0.86 * f.k, [0, 0, W, H], { spread: 1.5 });
   const passes = [];
   ROLE_ORDER.forEach((role, i) => {
@@ -240,36 +239,39 @@ function drawR5b(c, ctx, tau) {
     const x = lerp(SLOT[i] + 820, SLOT[i], w);
     text(c, ROLE_CH[role], x + 96, FEET - 300, { size: 56, color: C.ink, alpha: ramp(u, t0 + 0.9, t0 + 1.5, EASE.sine) });
   });
-  text(c, tx('R5b', 'a'), CX, 946, { size: 34, color: C.ink, align: 'center', tracking: 0.06, alpha: win(u, 11.0, DUR('R5b') - 0.3, 0.5) });
-  text(c, tx('R5b', 'b'), CX, 1004, { size: 30, color: rgba(C.ink, 0.82), align: 'center', tracking: 0.02, alpha: win(u, 11.0, DUR('R5b') - 0.3, 0.5) });
+  text(c, tx('R5b', 'a'), CX, 946, { size: 34, color: C.ink, align: 'center', tracking: 0.06, alpha: win(u, 11.0, 12.7, 0.5) });
+  text(c, tx('R5b', 'b'), CX, 1004, { size: 30, color: rgba(C.ink, 0.82), align: 'center', tracking: 0.02, alpha: win(u, 11.0, 12.7, 0.5) });
 }
 
 // ---------- R5c 一路刀法 ----------
-function drawR5c(c, ctx, tau) {
-  const u = tau - T.R5c, f = flame(ctx.t);
+// 64 颗、每秒八颗，8 秒正好走完（R5c 在 plan.js 里就是 8 秒，所以这一镜不缩放时间，是照新时长重排的）。
+// 每颗在屏上活 LIFE 秒，所以同时有四十来颗在屏上：密，但近处那颗还看得清。
+const RATE = 8, N_HEAD = 64, LAST = N_HEAD - 1, LIFE = 5.7, SPAN = LIFE - 0.15;
+function drawR5c(c, ctx, u) {
+  const f = flame(ctx.t);
   cloth(c, CX, 470, 0.86 * f.k, [0, 0, W, H], { spread: 1.35 });
-  const nf = u * 6;                                    // 每秒六颗
-  const j = Math.min(127, Math.floor(nf + 1e-6));
-  const clear = 1 - ramp(u, 20.55, 21.15, EASE.sine);  // 最后一颗上来时，前面那些让开
+  const nf = u * RATE;
+  const j = Math.min(LAST, Math.floor(nf + 1e-6));
+  const clear = 1 - ramp(u, LAST / RATE - 0.35, LAST / RATE + 0.25, EASE.sine);   // 最后一颗上来时，前面那些让开
   const passes = [];
   for (let k = j; k >= Math.max(0, j - 8); k--) {
     const age = nf - k;
-    if (age < 0 || age > 7.6) continue;
-    const x = k < 127 ? lerp(2460, -680, clamp(age / 7.4)) : lerp(2460, CX + 40, EASE.settle(clamp(age / 0.85)));
-    const a = clamp(Math.min(age * 3, (7.6 - age) * 3, 1)) * (k < 127 ? clear : 1);
+    if (age < 0 || age > LIFE) continue;
+    const x = k < LAST ? lerp(2460, -680, clamp(age / SPAN)) : lerp(2460, CX + 40, EASE.settle(clamp(age / 0.85)));
+    const a = clamp(Math.min(age * 3, (LIFE - age) * 3, 1)) * (k < LAST ? clear : 1);
     passes.push({ ...headAt(familyTable(k), [x, 700], 2.4), alpha: a });
   }
   lit(c, ctx, passes);
   // 右上角计数
-  const n = Math.min(128, j + 1);
+  const n = Math.min(N_HEAD, j + 1);
   label(c, String(n), W - 74, 108, { size: 52, color: C.ink, align: 'right' });
-  label(c, '/ 128', W - 74, 148, { size: 24, color: rgba(C.ink, 0.6), align: 'right' });
-  text(c, tx('R5c', 'a'), CX, 985, { size: 40, color: C.ink, align: 'center', tracking: 0.05, alpha: win(u, 2.2, DUR('R5c') - 0.3, 0.5) });
+  label(c, `/ ${N_HEAD}`, W - 74, 148, { size: 24, color: rgba(C.ink, 0.6), align: 'right' });
+  text(c, tx('R5c', 'a'), CX, 985, { size: 40, color: C.ink, align: 'center', tracking: 0.05, alpha: win(u, 2.2, 7.7, 0.5) });
 }
 
 // ---------- R5d 收 ----------
-function drawR5d(c, ctx, tau) {
-  const u = tau - T.R5d, f = flame(ctx.t);
+function drawR5d(c, ctx, u) {
+  const f = flame(ctx.t);
   cloth(c, LAMP.x + f.dx, LAMP.y + f.dy, 0.95 * f.k, [0, 0, W, H], { spread: 1.35 });
   const s = 0.74, x = 976, feet = 1014, neck = neckOf(SHENG);
   const appear = ramp(u, 0.05, 0.9, EASE.sine);
@@ -290,9 +292,13 @@ function drawR5d(c, ctx, tau) {
   }
 }
 
+// 重排后每镜都短了（R5a 11→8、R5b 13→9、R5d 8→4），下面四个函数里的秒数还是按设计时长写的，
+// 所以在入口把镜内秒还原成设计秒：动画快慢不变、只是被压缩，末帧仍是设计末帧，不会半路截断。
+// R5c 例外：它从 128 颗改成 64 颗、每秒八颗，本来就是照 8 秒重排的，不缩放。
+const K = { R5a: 11 / 8, R5b: 13 / 9, R5d: 8 / 4 };
 export function drawR5(c, tau, ctx) {
-  if (tau < T.R5b) return drawR5a(c, ctx, tau);
-  if (tau < T.R5c) return drawR5b(c, ctx, tau);
-  if (tau < T.R5d) return drawR5c(c, ctx, tau);
-  return drawR5d(c, ctx, tau);
+  if (tau < T.R5b) return drawR5a(c, ctx, (tau - T.R5a) * K.R5a);
+  if (tau < T.R5c) return drawR5b(c, ctx, (tau - T.R5b) * K.R5b);
+  if (tau < T.R5d) return drawR5c(c, ctx, tau - T.R5c);
+  return drawR5d(c, ctx, (tau - T.R5d) * K.R5d);
 }

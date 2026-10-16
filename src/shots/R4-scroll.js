@@ -19,7 +19,6 @@ import { shotStarts, seqById } from '../plan.js';
 
 const SEQ = seqById('R4'), T = shotStarts(SEQ);
 const tx = (shot, key) => SEQ.shots.find(s => s.id === shot).text[key];
-const DUR = id => SEQ.shots.find(s => s.id === id).dur;
 const PLAY = '三请樊梨花';   // 卷首那一行写的戏名（取自镜头表）
 
 // ---------- 影卷的一页 ----------
@@ -179,10 +178,10 @@ const sungPt = (P, [ci, r]) => {
 
 // ---------- R4a 影卷与剧目 ----------
 const P_A = page(27, 31), PA = { x: 704, y: 30, rot: -0.012 };
-function drawR4a(c, ctx, tau) {
-  const u = tau - T.R4a, f = flame(ctx.t), on = ramp(u, 0, 1.4, EASE.sine);
+function drawR4a(c, ctx, u) {
+  const f = flame(ctx.t), on = ramp(u, 0, 1.4, EASE.sine);
   c.fillStyle = C.night; c.fillRect(0, 0, W, H);
-  const z = lerp(1.035, 1, EASE.settle(clamp(u / DUR('R4a'))));   // 很慢地推近
+  const z = lerp(1.035, 1, EASE.settle(clamp(u / 14)));           // 很慢地推近（14 = 设计时长）
   const s = u - 1.6, sp = s > 0 ? sungAt(s, P_A.rows) : [0, 0], pt = sungPt(P_A, sp);
   c.save(); c.globalAlpha = on;
   c.translate(PA.x + P_A.PW / 2, PA.y + P_A.PH / 2); c.rotate(PA.rot); c.scale(z, z); c.translate(-P_A.PW / 2, -P_A.PH / 2);
@@ -195,7 +194,7 @@ function drawR4a(c, ctx, tau) {
   // 剧目：左边暗处，一本一行
   const names = tx('R4a', 'b').split('　').filter(Boolean);
   names.forEach((n, i) => {
-    const t0 = 6.9 + i * 0.85, a = win(u, t0, DUR('R4a') - 0.3, 0.5);
+    const t0 = 6.9 + i * 0.85, a = win(u, t0, 13.7, 0.5);
     if (a > 0) text(c, n, 116, 330 + i * 108, { size: 50, color: C.bone, alpha: a * 0.92, tracking: 0.04, p: ramp(u, t0, t0 + 0.8, EASE.linear) });
   });
   const ca = win(u, 0.8, 6.5, 0.5);
@@ -261,8 +260,7 @@ function marks(c, pts, frac, gap, h, col, alpha) {
   }
   c.restore();
 }
-function drawR4b(c, ctx, tau) {
-  const u = tau - T.R4b;
+function drawR4b(c, ctx, u) {
   c.fillStyle = C.night; c.fillRect(0, 0, W, H);
   c.save(); c.globalCompositeOperation = 'lighter';
   const g0 = c.createRadialGradient(CX, MY, 0, CX, MY, 900);
@@ -287,7 +285,7 @@ function drawR4b(c, ctx, tau) {
   label(c, '外调 · 杂牌子曲', W - 150, MY - 150, { size: 22, color: rgba(C.bone, 0.8), align: 'right', alpha: ramp(u, 2.8, 3.8, EASE.sine) });
   label(c, '两合水', CX + 250, MY - 78, { size: 26, color: rgba(C.lamp, 0.9), alpha: ramp(u, 7.4, 8.4, EASE.sine) });
   label(c, '示意：两条线是画法，不是乐谱', W - 150, 1030, { size: 15, color: rgba(C.bone, 0.38), align: 'right', alpha: ramp(u, 8.2, 9.2) });
-  text(c, tx('R4b', 'a'), CX, 1014, { size: 34, color: C.bone, align: 'center', tracking: 0.03, alpha: win(u, 1.0, DUR('R4b') - 0.3, 0.5) });
+  text(c, tx('R4b', 'a'), CX, 1014, { size: 34, color: C.bone, align: 'center', tracking: 0.03, alpha: win(u, 1.0, 11.7, 0.5) });
 }
 
 // ---------- R4c 三请樊梨花 ----------
@@ -348,8 +346,8 @@ function flags(g, u, t) {
 const ARM = [[0, 0.75], [0.9, 0.85], [1.35, 2.85, EASE.sine], [1.68, 1.9, EASE.enter], [2.5, 2.15, EASE.settle], [5.0, 2.15], [5.35, 2.75, EASE.sine], [5.62, 1.9, EASE.enter], [6.4, 2.15, EASE.settle]];
 const WRIST = [[0, 0.1], [0.9, 0.1], [1.35, -0.5, EASE.sine], [1.68, 0.55, EASE.enter], [2.5, 0.15, EASE.settle], [5.0, 0.15], [5.35, -0.5, EASE.sine], [5.62, 0.55, EASE.enter], [6.4, 0.15, EASE.settle]];
 const armAt = u => keys(u, ARM) + 0.16 * shake(u);
-function drawR4c(c, ctx, tau) {
-  const u = tau - T.R4c, f = flame(ctx.t), sh = shake(u);
+function drawR4c(c, ctx, u) {
+  const f = flame(ctx.t), sh = shake(u);
   const calm = ramp(u, 10.3, 11.8, EASE.sine), k = (0.92 + 0.08 * Math.abs(sh)) * (1 - 0.16 * calm);
   const L = { x: LAMP.x + f.dx, y: LAMP.y + f.dy };
   cloth(c, L.x, L.y, k * f.k, [0, 0, W, H], { spread: 1.5 });
@@ -377,7 +375,7 @@ function drawR4c(c, ctx, tau) {
   // 戏名写在布上（照片头 A3 的写法）；最后一锤之后换成一句说明
   const tA = win(u, 0.9, 10.0, 0.6);
   text(c, tx('R4c', 'a'), W - 96, 150, { size: 80, color: C.ink, align: 'right', tracking: 0.08, alpha: tA, p: ramp(u, 0.9, 2.2, EASE.linear) });
-  const tb = win(u, 10.5, DUR('R4c') - 0.2, 0.5);
+  const tb = win(u, 10.5, 13.8, 0.5);
   text(c, tx('R4c', 'b'), CX, 1004, { size: 36, color: C.ink, align: 'center', tracking: 0.04, alpha: tb });
   label(c, tx('R4c', 'src'), CX, 1044, { size: 17, color: rgba(C.ink, 0.6), align: 'center', alpha: tb });
 }
@@ -388,15 +386,15 @@ function drawR4c(c, ctx, tau) {
 const P_D = page(11, 31), DS = 0.8, PD = { x: 390, y: 100 };
 const CODE = ['scene("三请樊梨花") {', '  lamp.on()', '  sing(唱段[3])', '  pose(签, 0.62)', '  cast(影, 布)', '}'];
 const CODE_SIZE = 38, LH = 58, RX = 1470;
-function drawR4d(c, ctx, tau) {
-  const u = tau - T.R4d, a = ramp(u, 0.1, 0.9, EASE.sine), f = flame(ctx.t);
+function drawR4d(c, ctx, u) {
+  const a = ramp(u, 0.1, 0.9, EASE.sine), f = flame(ctx.t);
   c.fillStyle = C.night; c.fillRect(0, 0, W, H);
-  const p = ramp(u, 0.9, DUR('R4d') - 0.6, EASE.linear) * CODE.length, li = Math.min(CODE.length - 1, Math.floor(p)), fr = p >= CODE.length ? 1 : p - li;
+  const p = ramp(u, 0.9, 6.4, EASE.linear) * CODE.length, li = Math.min(CODE.length - 1, Math.floor(p)), fr = p >= CODE.length ? 1 : p - li;
   // 影卷
   c.save(); c.globalAlpha = a; c.translate(PD.x, PD.y); c.scale(DS, DS);
   const pt = [colX(P_D, li, fr * (P_D.rows - 1)), rowY(0) + fr * (P_D.rows - 1) * PITCH];
   scrollPage(c, P_D, { seed: 9, light: [P_D.PW * 0.55, P_D.PH * 0.3], k: f.k });
-  sungGlow(c, pt[0], pt[1], ramp(u, 0.8, 1.2, EASE.sine) * (1 - ramp(u, DUR('R4d') - 0.6, DUR('R4d') - 0.2, EASE.sine)));
+  sungGlow(c, pt[0], pt[1], ramp(u, 0.8, 1.2, EASE.sine) * (1 - ramp(u, 6.4, 6.8, EASE.sine)));
   c.restore();
   // 代码：整段转九十度
   const top = PD.y + MARG * DS;
@@ -411,12 +409,15 @@ function drawR4d(c, ctx, tau) {
     c.globalCompositeOperation = 'lighter'; c.fillStyle = rgba(C.lamp, 0.45); c.fillRect(x, li * LH - CODE_SIZE * 0.82, CODE_SIZE * 0.6, CODE_SIZE * 1.02);
   }
   c.restore();
-  text(c, tx('R4d', 'a'), CX, 1004, { size: 36, color: C.bone, align: 'center', tracking: 0.04, alpha: win(u, 0.6, DUR('R4d') - 0.2, 0.5) });
+  text(c, tx('R4d', 'a'), CX, 1004, { size: 36, color: C.bone, align: 'center', tracking: 0.04, alpha: win(u, 0.6, 6.8, 0.5) });
 }
 
+// 重排后每镜都短了（R4a 14→9、R4b 12→6、R4d 7→4；R4c 还是 14），下面四个函数收到的秒数还是按设计时长写的，
+// 所以在入口把镜内秒还原成设计秒：动画快慢不变、只是被压缩，末帧仍是设计末帧，不会半路截断。
+const K = { R4a: 14 / 9, R4b: 12 / 6, R4c: 1, R4d: 7 / 4 };
 export function drawR4(c, tau, ctx) {
-  if (tau < T.R4b) return drawR4a(c, ctx, tau);
-  if (tau < T.R4c) return drawR4b(c, ctx, tau);
-  if (tau < T.R4d) return drawR4c(c, ctx, tau);
-  return drawR4d(c, ctx, tau);
+  if (tau < T.R4b) return drawR4a(c, ctx, (tau - T.R4a) * K.R4a);
+  if (tau < T.R4c) return drawR4b(c, ctx, (tau - T.R4b) * K.R4b);
+  if (tau < T.R4d) return drawR4c(c, ctx, (tau - T.R4c) * K.R4c);
+  return drawR4d(c, ctx, (tau - T.R4d) * K.R4d);
 }

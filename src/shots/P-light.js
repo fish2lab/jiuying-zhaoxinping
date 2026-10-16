@@ -18,7 +18,6 @@ import { shotStarts, seqById } from '../plan.js';
 
 const SEQ = seqById('P'), T = shotStarts(SEQ);
 const tx = (shot, key) => SEQ.shots.find(s => s.id === shot).text[key];
-const dur = id => SEQ.shots.find(s => s.id === id).dur;
 
 // ---------- 世界 ----------
 // 布：x=0 处 600×440 的平面；影人、皮和它用同一套平面坐标 (u, v)（u 沿 +z，v 向下），只是 x 不同。
@@ -101,7 +100,7 @@ const CAM_OPEN = { yaw: -0.2, pitch: 0.18, z: 1.02, at: [-420, 330, 40], sy: 540
 // ---------- P1 三样东西 ----------
 function drawP1(c, tau, ctx) {
   c.fillStyle = C.night; c.fillRect(0, 0, W, H);
-  const V = view(mixCam(CAM_OPEN, CAM_WIDE, ramp(tau, 0, dur('P1'), EASE.draw)));
+  const V = view(mixCam(CAM_OPEN, CAM_WIDE, ramp(tau, 0, 11, EASE.draw)));   // 11 = 设计时长
   const aSet = ramp(tau, 0.2, 1.4, EASE.sine), lampK = ramp(tau, 0.9, 2.2, EASE.settle);
   const front = ramp(tau, 2.2, 5.2, EASE.draw), clothK = ramp(tau, 3.6, 5.0, EASE.sine) * 0.95;
   const xFig = -130, m = mOf(xFig), w = (FLAME_S * -xFig) / (D + xFig);
@@ -117,8 +116,8 @@ function drawP1(c, tau, ctx) {
   KEYPTS.forEach((p, i) => {
     const a = V.P(toWorld(xFig, p)), b = V.P(toWorld(0, onCloth(p, m))), u = ramp(tau, 2.4 + 0.25 * i, 5.4 + 0.25 * i, EASE.linear);
     const sp = (xFig + D) / D;                      // 灯到影人占全程的比例
-    ray(c, L, a, clamp(u / sp), lampK * win(tau, 2.4, dur('P1') - 0.4, 0.6));
-    ray(c, a, b, clamp((u - sp) / (1 - sp)), lampK * win(tau, 2.4, dur('P1') - 0.4, 0.6));
+    ray(c, L, a, clamp(u / sp), lampK * win(tau, 2.4, 10.6, 0.6));
+    ray(c, a, b, clamp((u - sp) / (1 - sp)), lampK * win(tau, 2.4, 10.6, 0.6));
   });
   lamp(c, V, ctx.t, lampK, aSet);
   // 名字
@@ -130,7 +129,7 @@ function drawP1(c, tau, ctx) {
   // 观众在布的另一侧
   const pA = V.P([150, 320, 120]), ea = an(3);
   if (ea > 0) { c.save(); c.globalAlpha = ea; c.strokeStyle = rgba(C.bone, 0.5); c.lineWidth = 1.4; c.setLineDash([4, 6]); c.beginPath(); c.moveTo(pA[0] + 150, pA[1]); c.lineTo(pA[0] + 10, pA[1]); c.stroke(); c.restore(); text(c, tx('P1', 'l4'), pA[0] + 168, pA[1] + 10, { size: 26, color: C.boneSoft, tracking: 0.06, alpha: ea }); }
-  caption(c, tx('P1', 'a'), win(tau, 7.2, dur('P1') - 0.3, 0.5));
+  caption(c, tx('P1', 'a'), win(tau, 7.2, 10.7, 0.5));
 }
 
 // ---------- P2 刻掉的地方 ----------
@@ -191,7 +190,7 @@ function drawP2(c, u, ctx) {
     c.restore();
   }
   lamp(c, V, ctx.t, 1, 1);
-  caption(c, tx('P2', 'a'), win(u, 6.2, dur('P2') - 0.3, 0.5));
+  caption(c, tx('P2', 'a'), win(u, 6.2, 8.7, 0.5));
 }
 
 // ---------- P3 离布远近 ----------
@@ -215,11 +214,15 @@ function drawP3(c, u, ctx) {
   label(c, `d  ${(d / D).toFixed(2)} D`, 150, 150, { size: 22, color: C.boneSoft, alpha: ra });
   label(c, `m = D/(D-d)    ${m.toFixed(2)}`, 150, 192, { size: 22, color: rgba(C.lamp, 0.95), alpha: ra });
   label(c, `w = s·d/(D-d)  ${w.toFixed(1)}`, 150, 228, { size: 22, color: rgba(C.lamp, 0.95), alpha: ra });
-  caption(c, tx('P3', 'a'), win(u, 1.0, dur('P3') - 0.3, 0.5));
+  caption(c, tx('P3', 'a'), win(u, 1.0, 9.7, 0.5));
 }
 
+// 重排后每镜都短了（P1 11→8、P3 10→8；P2 9→10 反而长了），下面三个函数里的秒数还是按设计时长写的，
+// 所以在入口把段内秒还原成设计秒：动画快慢不变、只是被压缩，末帧仍是设计末帧，不会半路截断。
+// 只缩放动画用的时间，ctx.t（全片时间，灯焰）不动。
+const KD = { P1: 11 / 8, P2: 9 / 10, P3: 10 / 8 };   // 上面那个 K 是贴图比例，别混
 export function drawP(c, tau, ctx) {
-  if (tau < T.P2) return drawP1(c, tau, ctx);
-  if (tau < T.P3) return drawP2(c, tau - T.P2, ctx);
-  return drawP3(c, tau - T.P3, ctx);
+  if (tau < T.P2) return drawP1(c, tau * KD.P1, ctx);
+  if (tau < T.P3) return drawP2(c, (tau - T.P2) * KD.P2, ctx);
+  return drawP3(c, (tau - T.P3) * KD.P3, ctx);
 }

@@ -13,10 +13,12 @@ import { shotStarts, seqById } from '../plan.js';
 
 const SEQ = seqById('A'), T = shotStarts(SEQ);
 const tx = (shot, key) => SEQ.shots.find(s => s.id === shot).text[key];
-const dur = id => SEQ.shots.find(s => s.id === id).dur;
 
-const REL = 4.6;                                   // 一挑，影人脱签
-const CUT = T.A1;                                  // 硬切到液晶屏
+// 重排后 A0 7→6、A1 4→5、A2 6→4、A3 8→5。下面所有秒数都按设计时长写，函数在入口把镜内秒还原成设计秒。
+// 切点用设计秒 CUT（A0 设计 7 秒，切在它的末帧），A1/A2 接力时换算成「距切点多少设计秒」。
+const REL = 4.6;                                   // 一挑，影人脱签（设计秒）
+const A1_D = 4, A2_D = 6;                          // A1、A2 的设计时长
+const CUT = 7;                                     // 硬切到液晶屏（设计秒）
 const CEN = 480 * STAND.s;                         // 影人身子中心到脚底（转的时候绕身子中心转）
 const POSE_UP = { ...POSE_STAND, armFrontU: 2.25, armFrontF: 0.3, handFront: 0.1, armBackU: -1.9, armBackF: -0.4, legFront: 0.3, legBack: -0.35 };
 
@@ -46,7 +48,7 @@ function onScreen(tau) {
   const drift = 1 - Math.exp(-u * 0.9);                       // 速度指数衰减，位移收敛
   const t0 = CUT - REL, vx = -150, vy = -V0 + G * t0, w = SPIN + 0.84 * t0, spin = 1 - Math.exp(-u * 1.8);
   const free = { cx: f.cx + vx * drift / 0.9, cy: f.cy + vy * drift / 0.9, rot: f.rot + w * spin / 1.8, d: f.d, dy: f.dy, pose: POSE_UP };
-  const s = ramp(tau, T.A2, T.A2 + 3.0, EASE.draw);
+  const s = ramp(tau, CUT + A1_D, CUT + A1_D + 3.0, EASE.draw);      // A2 起手，落回站位
   const home = { cx: STAND.x, cy: STAND.y - CEN, rot: Math.round(free.rot / (2 * Math.PI)) * 2 * Math.PI, d: 0, dy: 0 };
   const pose = {}; for (const k of Object.keys(POSE_STAND)) pose[k] = lerp(POSE_UP[k], POSE_STAND[k], s);
   return { cx: lerp(free.cx, home.cx, s), cy: lerp(free.cy, home.cy, s), rot: lerp(free.rot, home.rot, s), d: lerp(free.d, 0, s), dy: lerp(free.dy, 0, s), pose };
@@ -68,7 +70,7 @@ function freeStage(c, ctx, st, o) {
 }
 
 // ---------- A0 耍签、一挑、影人飞起 ----------
-function drawA0(c, ctx, tau) {
+function drawA0(c, ctx, tau) {                     // tau 是还原后的设计秒
   const fade = ramp(tau, 0, 1.4, EASE.sine);
   if (fade <= 0) { c.fillStyle = '#000'; c.fillRect(0, 0, W, H); return; }
   const st = tau < REL ? perform(tau) : flight(tau), dy = camDy(tau), tr = tau - REL;
@@ -137,18 +139,18 @@ function lcdScreen(c, ctx, st, B, o = {}) {
 }
 
 // ---------- A1 液晶屏：硬切，影人在屏上漂 ----------
-function drawA1(c, ctx, tau) {
-  const u = tau - CUT, B = lerp(13, 7, ramp(u, 0, dur('A1'), EASE.settle));
+function drawA1(c, ctx, u) {                       // u 是距切点的设计秒
+  const B = lerp(13, 7, ramp(u, 0, A1_D, EASE.settle));
   const str = tx('A1', 'q'), p = ramp(u, 1.1, 2.6, EASE.linear), blink = ((u - 2.6) % 1.0) < 0.5 || u < 2.6;
   // 光标停在最后一个字后面（字距 0.08em，64px 文楷，按字数估宽即可，问号也算一个字）
   const n = [...str].length, cx = 1120 + Math.ceil(p * n) * 64 * 1.08 + 6;
-  lcdScreen(c, ctx, onScreen(tau), B, { text: { str, x: 1120, y: 560, p, a: 1, cursor: blink, cx } });
+  lcdScreen(c, ctx, onScreen(CUT + u), B, { text: { str, x: 1120, y: 560, p, a: 1, cursor: blink, cx } });
 }
 
 // ---------- A2 屏退成布：像素变细，影人转正落回站位，蓝黑退成被灯照透的布，三根签插回手里 ----------
 const RODS_IN = 4.0;                               // 签插回手里（梆子）
-function drawA2(c, ctx, tau) {
-  const u = tau - T.A2, st = onScreen(tau), B = lerp(7, 1, ramp(u, 0.2, 2.8, EASE.draw));
+function drawA2(c, ctx, u) {                       // u 是 A2 镜内的设计秒
+  const st = onScreen(CUT + A1_D + u), B = lerp(7, 1, ramp(u, 0.2, 2.8, EASE.draw));
   const toCloth = ramp(u, 2.6, 4.0, EASE.sine), qa = 1 - ramp(u, 0, 0.6, EASE.sine);
   if (toCloth < 1) lcdScreen(c, ctx, st, B, { text: qa > 0 ? { str: tx('A1', 'q'), x: 1120, y: 560, p: 1, a: qa, cursor: false } : null });
   if (toCloth > 0) {
@@ -162,21 +164,21 @@ function drawA2(c, ctx, tau) {
 }
 
 // ---------- A3 片名：静止。末尾 1.2 秒把片名退掉，把空台交给下一段 ----------
-function drawA3(c, ctx, tau) {
-  const u = tau - T.A3;
+function drawA3(c, ctx, u) {                       // u 是 A3 镜内的设计秒（设计 8 秒）
   stage(c, ctx, { rods: { neck: 1, handFront: 1, handBack: 1 } });
-  const out = 1 - ramp(u, dur('A3') - 1.4, dur('A3') - 0.2, EASE.sine), X = 150;
-  if (u < 0.3 || out <= 0) return;
-  text(c, tx('A3', 'title'), X, 470, { size: 104, color: C.ink, tracking: 0.08, alpha: out, p: ramp(u, 0.3, 2.0, EASE.linear) });
-  text(c, tx('A3', 'sub'), X + 4, 548, { size: 42, color: C.inkSoft, tracking: 0.14, alpha: out * ramp(u, 1.6, 2.8, EASE.sine) });
-  label(c, tx('A3', 'meta'), X + 6, 612, { size: 18, color: C.inkSoft, alpha: out * ramp(u, 2.4, 3.4, EASE.sine) });
+  const out = 1 - ramp(u, 7.0, 7.85, EASE.sine), X = 150;
+  if (u < 0.2 || out <= 0) return;
+  text(c, tx('A3', 'title'), X, 470, { size: 104, color: C.ink, tracking: 0.08, alpha: out, p: ramp(u, 0.2, 1.2, EASE.linear) });
+  text(c, tx('A3', 'sub'), X + 4, 548, { size: 42, color: C.inkSoft, tracking: 0.14, alpha: out * ramp(u, 0.9, 1.9, EASE.sine) });
+  // 名录和年份不在这里报，留到尾轮 Z1 一处
 }
 
+const K = { A0: 7 / 6, A1: A1_D / 5, A2: A2_D / 4, A3: 8 / 5 };
 export function drawA(c, tau, ctx) {
-  if (tau < T.A1) return drawA0(c, ctx, tau);
-  if (tau < T.A2) return drawA1(c, ctx, tau);
-  if (tau < T.A3) return drawA2(c, ctx, tau);
-  return drawA3(c, ctx, tau);
+  if (tau < T.A1) return drawA0(c, ctx, tau * K.A0);
+  if (tau < T.A2) return drawA1(c, ctx, (tau - T.A1) * K.A1);
+  if (tau < T.A3) return drawA2(c, ctx, (tau - T.A2) * K.A2);
+  return drawA3(c, ctx, (tau - T.A3) * K.A3);
 }
 
 // 交接：切点前一瞬布上的影子与切点后第一帧屏上的像素，位置、转角、放大要一样（屏上不再上摇，所以把 dy 算进布上那一侧）

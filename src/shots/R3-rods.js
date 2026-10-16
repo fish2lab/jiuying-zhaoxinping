@@ -64,8 +64,7 @@ function lit(c, ctx, o) {
 
 // ---------- R3a 十一比三 ----------
 const CAP_X = 150, CAP_Y = 1014;
-function drawR3a(c, ctx, tau) {
-  const u = tau - T.R3a;
+function drawR3a(c, ctx, u) {
   // 0.8s 起沿关节拉开；6.2s 起合拢，三根签同时从下面插上来
   const e = ramp(u, 0.8, 2.6, EASE.draw) * (1 - ramp(u, 6.2, 8.0, EASE.draw));
   const M = explode(e);
@@ -113,8 +112,8 @@ function drawR3a(c, ctx, tau) {
 // ---------- R3b 撤签 ----------
 // 先把前手抬平（签跟着），然后那根签顺着自己的方向抽下去、出画；胳膊没了控制，按阻尼摆垂下来来回荡。
 const ARM_UP = { armFrontU: 1.45, armFrontF: 0.25, handFront: 0.1 };
-function drawR3b(c, ctx, tau) {
-  const u = tau - T.R3b, t0 = 1.9, tr = Math.max(0, u - t0), on = u > t0;
+function drawR3b(c, ctx, u) {
+  const t0 = 1.9, tr = Math.max(0, u - t0), on = u > t0;
   const lift = ramp(u, 0.2, 1.5, EASE.draw);
   const sway = tr => Math.exp(-0.28 * tr) * Math.sin(2 * Math.PI * 0.55 * tr);
   const bx = on ? 34 * sway(tr) : 0;
@@ -151,8 +150,8 @@ const R3D_PERF = [
   { foot: [-200, 0, -230], puppet: 0 },                // 管屏右那个
   { foot: [-200, 0, 230], puppet: 1 },                 // 管屏左那个
 ];
-function drawR3d(c, ctx, tau) {
-  const u = tau - T.R3d, t = ctx.t, dur = SEQ.shots[2].dur;
+function drawR3d(c, ctx, u) {
+  const t = ctx.t, dur = 10;                                      // 设计时长，不是 plan.js 里的实际时长
   // 两个影人各摆各的：相位错开，看着像对着演，不是同一个动作复制两份。按全片时间走，段与段相接不跳。
   const g1 = 0.5 + 0.5 * Math.sin(t * 1.15), g2 = 0.5 + 0.5 * Math.sin(t * 1.7 + 1.2);
   const g3 = 0.5 + 0.5 * Math.sin(t * 1.30 + 2.1), g4 = 0.5 + 0.5 * Math.sin(t * 1.85 + 0.4);
@@ -184,8 +183,7 @@ function drawR3d(c, ctx, tau) {
 const SLIDERS = [
   { k: '肩', tgt: 0.62 }, { k: '肘', tgt: -0.95 }, { k: '头', tgt: -0.34 }, { k: '腿', tgt: 0.50 },
 ];
-function drawR3e(c, ctx, tau) {
-  const u = tau - T.R3e;
+function drawR3e(c, ctx, u) {
   const drive = clamp((u - 1.4) / 2.0), zero = clamp((u - 4.8) / 1.8);
   const v = SLIDERS.map((s, i) => s.tgt * EASE.draw(clamp(drive - i * 0.06)) * (1 - EASE.settle(clamp(zero - i * 0.05))));
   const pose = { ...POSE_STAND, armFrontU: POSE_STAND.armFrontU + v[0], armFrontF: POSE_STAND.armFrontF + v[1], head: v[2], legFront: POSE_STAND.legFront + v[3] };
@@ -208,9 +206,13 @@ function drawR3e(c, ctx, tau) {
   text(c, tx('R3e', 'a'), 820, CAP_Y, { size: 34, color: C.ink, tracking: 0.03, alpha: win(u, 1.6, 7.8, 0.4) });
 }
 
+// 重排后每镜都短了，下面四个函数里的秒数还是按设计时长（R3a 10、R3b 8、R3d 10、R3e 8）写的，
+// 所以在入口把镜内秒还原成设计秒：动画快慢不变、只是被压缩，末帧仍是设计末帧，不会半路截断。
+// 只缩放动画用的时间，ctx.t（全片时间，灯焰、呼吸）不动。
+const K = { R3a: 10 / 7, R3b: 8 / 6, R3d: 10 / 9, R3e: 8 / 6 };
 export function drawR3(c, tau, ctx) {
-  if (tau < T.R3b) return drawR3a(c, ctx, tau);
-  if (tau < T.R3d) return drawR3b(c, ctx, tau);
-  if (tau < T.R3e) return drawR3d(c, ctx, tau);
-  return drawR3e(c, ctx, tau);
+  if (tau < T.R3b) return drawR3a(c, ctx, (tau - T.R3a) * K.R3a);
+  if (tau < T.R3d) return drawR3b(c, ctx, (tau - T.R3b) * K.R3b);
+  if (tau < T.R3e) return drawR3d(c, ctx, (tau - T.R3d) * K.R3d);
+  return drawR3e(c, ctx, (tau - T.R3e) * K.R3e);
 }

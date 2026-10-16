@@ -1,7 +1,7 @@
-// 八 · 名字（B1–B3）
+// 八 · 屏（B1、B3）
 //   B1 同一副结构：两条光学导轨在同一个轴测镜头里，四层沿导轨拉开。上面是亮子（灯、刻空的皮、透明颜料、布），下面是液晶屏（背光、液晶、彩色滤光片、玻璃）。
-//   B2 借走的词：一块亮着的方板，板面上依次浮出三个词，一个比一个短（西洋影戏 → 电光影戏 → 电影）。
-//   B3 熄着的屏：回到 R1d 那个轴测机位——黑夜的场院，影棚立在中间，只是棚正面那块布不亮了，同一块板成了黑的。
+//   B3 熄着的屏：回到 R1d 那个轴测机位——黑夜的场院，戏台立在中间，只是台口那块布不亮了，同一块板成了黑的。
+// 原来 B1 与 B3 之间还有一镜「借走的词」（西洋影戏 → 电光影戏 → 电影），2026-10-16 撤掉：片子只讲皮影。
 import { clamp, lerp, ramp, win, EASE } from '../engine/time.js';
 import { C, W, H, CX, rgba, mixHex } from '../engine/tokens.js';
 import { view, axisPlane, poly3, line3 } from '../engine/space.js';
@@ -141,91 +141,32 @@ function drawB1(c, tau, ctx) {
   const ta = ramp(tau, 0.4, 1.4, EASE.sine);
   text(c, tx('B1', 'L'), 120, 150, { size: 52, color: C.bone, tracking: 0.1, alpha: ta });
   text(c, tx('B1', 'R'), 120, 520, { size: 52, color: C.bone, tracking: 0.1, alpha: ta });
-  caption(c, tx('B1', 'a'), win(tau, 4.4, 7.4, 0.4));
-  caption(c, tx('B1', 'b'), win(tau, 7.6, 10.2, 0.4));
-  caption(c, tx('B1', 'c'), win(tau, 10.4, d - 0.3, 0.4));
+  caption(c, tx('B1', 'a'), win(tau, 3.8, 8.2, 0.4));
+  caption(c, tx('B1', 'c'), win(tau, 8.6, d - 0.3, 0.4));
   label(c, tx('B1', 'note'), W - 120, 1062, { size: 15, color: rgba(C.bone, 0.38), align: 'right', alpha: ramp(tau, 3, 4) * (1 - ramp(tau, d - 0.6, d)) });
-  // 末尾暗下去，接 B2 的暗屋
+  // 末尾暗下去，接熄着的那块屏
   const out = ramp(tau, d - 0.7, d - 0.05, EASE.sine);
   if (out > 0) { c.fillStyle = rgba(C.night, out); c.fillRect(0, 0, W, H); }
 }
 
-// ---------- B2 借走的词：一块方板，立在暗屋中央 ----------
-// 屋里只剩这一块亮着的板：灯不画在画面上，光从板后面来。
-const BOARD = { x: 0, y: 0, w: 460, h: 560 };                     // x,y 相对画面中心；「方碑」偏方
-const boardTop = y => H / 2 + BOARD.y - BOARD.h / 2;
-function boardPath() { const p = new Path2D(); p.roundRect(CX + BOARD.x - BOARD.w / 2, H / 2 + BOARD.y - BOARD.h / 2, BOARD.w, BOARD.h, 10); return p; }
-
-// 屋里的底子：暖黑墙面，靠板子周围压一圈更暗，让板立在空间里。
-function darkRoom(c) {
-  c.fillStyle = C.night; c.fillRect(0, 0, W, H);
-  const g = c.createRadialGradient(CX, H / 2 - 40, 200, CX, H / 2, 900);
-  g.addColorStop(0, 'rgba(24,19,14,.0)'); g.addColorStop(1, 'rgba(6,4,2,.75)');
-  c.fillStyle = g; c.fillRect(0, 0, W, H);
-}
-
-// ---------- B2 借走的词 ----------
-// 三个词只写在镜头表的「画面」里，不是字幕，所以直接写在画面上。
-// 一个接一个换，不是同时摞着：越换越短，最后停在「电影」。
-const WORDS = [
-  { s: '西洋影戏', size: 92, t0: 2.4, t1: 5.0 },
-  { s: '电光影戏', size: 74, t0: 5.0, t1: 7.4 },
-  { s: '电影', size: 60, t0: 7.4, t1: 99 },
-];
-function drawB2(c, tau, ctx) {
-  const u = tau - T.B2;
-  darkRoom(c);
-  // 板子自己的光洒在墙上：窗删了之后，暗屋不塌成一片黑，靠的就是这一圈很淡的冷光。
-  const bx = CX + BOARD.x, by = H / 2 + BOARD.y;
-  c.save(); c.globalCompositeOperation = 'lighter';
-  const spill = c.createRadialGradient(bx, by + 10, 0, bx, by + 10, BOARD.h * 1.3);
-  spill.addColorStop(0, 'rgba(150,170,185,.13)'); spill.addColorStop(0.5, 'rgba(90,110,125,.05)'); spill.addColorStop(1, 'rgba(0,0,0,0)');
-  c.fillStyle = spill; c.fillRect(0, 0, W, H); c.restore();
-  // 方板：一块亮着的屏。光从板后面来，边缘比中心暗一点，像一块真的背光板。
-  const on = ramp(u, 0.6, 2.2, EASE.settle);
-  c.save(); c.clip(boardPath());
-  c.fillStyle = C.screen; c.fillRect(CX - BOARD.w / 2, boardTop(0), BOARD.w, BOARD.h);
-  c.globalAlpha = on;
-  const f = flame(ctx.t, 5), lx = CX + BOARD.x + f.dx, ly = H / 2 + BOARD.y + 30 + f.dy;
-  const g = c.createRadialGradient(lx, ly, 0, lx, ly, BOARD.h * 0.92);
-  g.addColorStop(0, '#eef3f6'); g.addColorStop(0.42, '#cdd9df'); g.addColorStop(0.78, '#9fadb5'); g.addColorStop(1, '#5c6a72');
-  c.fillStyle = g; c.fillRect(CX - BOARD.w / 2, boardTop(0), BOARD.w, BOARD.h);
-  c.globalAlpha = on * 0.16;
-  c.fillStyle = 'rgba(255,255,255,.5)'; c.fillRect(CX - BOARD.w / 2, boardTop(0), BOARD.w, BOARD.h);   // 面板高光
-  c.restore();
-  // 板的边框：亮着的屏有一圈不出光的边。
-  c.save(); c.strokeStyle = rgba('#0c1013', 0.9); c.lineWidth = 6; c.stroke(boardPath()); c.restore();
-  // 三个词：一个比一个短，落在同一处，前一个退掉后一个才上来，像同一块屏幕上换了几回法子。
-  const col = '#0f1214';
-  WORDS.forEach((w, i) => {
-    const last = i === WORDS.length - 1;
-    const ap = win(u, w.t0, last ? u + 1 : w.t1, 0.5);             // 最后一个不退
-    if (ap <= 0) return;
-    text(c, w.s, CX + BOARD.x, H / 2 + BOARD.y + 26, { size: w.size, color: col, align: 'center', tracking: 0.06, alpha: ap });
-  });
-  text(c, tx('B2', 'a'), CX, 958, { size: 38, color: C.bone, align: 'center', tracking: 0.04, alpha: win(tau, T.B2 + 0.8, T.B2 + 2.6, 0.4) });
-  text(c, tx('B2', 'b'), CX, 958, { size: 38, color: C.bone, align: 'center', tracking: 0.04, alpha: win(tau, T.B2 + 3.4, T.B2 + 6.2, 0.4) });
-  text(c, tx('B2', 'c'), CX, 958, { size: 38, color: C.bone, align: 'center', tracking: 0.04, alpha: win(tau, T.B2 + 7.0, T.B2 + SEQ.shots[1].dur - 0.2, 0.4) });
-}
+// 原来这里有一镜「B2 借走的词」：一块亮着的方板，板面依次浮出「西洋影戏」「电光影戏」「电影」。
+// 2026-10-16 撤掉：片子只讲皮影，不讲电影这个词是怎么借走的。旧版在提交 0c86d56 之前的 git 历史里。
 
 // ---------- B3 熄着的屏 ----------
-// 回到 R1d 那个轴测机位：黑夜的场院，影棚立在中间，场院、窗、雪、观众都照 R1d 那一刻摆好。
-// 机位抄自 R1 段内 21.5 秒那个关键帧（src/shots/R1-cloth.js 的 KEYS）：yaw π/4、pitch 0.6、z 2.6、at [720,30,160]。
-// 同一个机位、同一条地平线，棚正面那块布就落在画面同一个位置；这里把布换成一块不亮的黑板（screenK 0、board 'dark'）。
+// 回到 R1d 那个轴测机位：黑夜的场院，戏台立在中间，场院、窗、雪、观众都照 R1d 那一刻摆好。
+// 机位抄自 R1 段内 18.3 秒那个关键帧（src/shots/R1-cloth.js 的 KEYS）：yaw π/4、pitch 0.6、z 2.6、at [720,30,160]。
+// 同一个机位、同一条地平线，台口那块布就落在画面同一个位置；这里把布换成一块不亮的黑板（screenK 0、board 'dark'）。
 const B3CAM = { yaw: Math.PI / 4, pitch: 0.6, z: 2.6, at: [720, 30, 160] };
-const B3_R1D_T = 21.5;                                            // R1d 里抄机位的那一刻，观众已坐定、窗都亮着
+const B3_R1D_T = 18.3;                                            // R1d 里抄机位的那一刻，观众已坐定、窗都亮着
 function drawB3(c, tau, ctx) {
   drawTown(c, ctx, B3CAM, { dusk: 1, screenK: 0, tau: B3_R1D_T, snow: 1, labels: 0, board: 'dark' });
   // 字幕压在暗场院上：先铺一层夜色的底，字才看得清。
-  const a = win(tau, T.B3 + 1.0, T.B3 + 4.6, 0.4), b = win(tau, T.B3 + 5.4, T.B3 + SEQ.shots[2].dur - 0.3, 0.4);
-  const sc = Math.max(a, b);
-  if (sc > 0) { const g = c.createLinearGradient(0, 872, 0, H); g.addColorStop(0, rgba(C.night, 0)); g.addColorStop(1, rgba(C.night, 0.8 * sc)); c.fillStyle = g; c.fillRect(0, 872, W, H - 872); }
-  text(c, tx('B3', 'a'), CX, 958, { size: 34, color: C.bone, align: 'center', tracking: 0.04, alpha: a });
+  const b = win(tau, T.B3 + 1.0, T.B3 + SEQ.shots[1].dur - 0.3, 0.4);
+  if (b > 0) { const g = c.createLinearGradient(0, 872, 0, H); g.addColorStop(0, rgba(C.night, 0)); g.addColorStop(1, rgba(C.night, 0.8 * b)); c.fillStyle = g; c.fillRect(0, 872, W, H - 872); }
   text(c, tx('B3', 'b'), CX, 958, { size: 34, color: C.bone, align: 'center', tracking: 0.04, alpha: b });
 }
 
 export function drawB(c, tau, ctx) {
-  if (tau < T.B2) return drawB1(c, tau - T.B1, ctx);
-  if (tau < T.B3) return drawB2(c, tau, ctx);
+  if (tau < T.B3) return drawB1(c, tau - T.B1, ctx);
   return drawB3(c, tau, ctx);
 }

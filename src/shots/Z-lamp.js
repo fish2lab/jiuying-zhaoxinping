@@ -20,8 +20,7 @@ const tx = (shot, key) => SEQ.shots.find(s => s.id === shot).text[key];
 // ---------- Z1 今天 ----------
 // 和片头 A2/A3 同一个机位：整幅被灯照透的亮子，武生站在右侧。灯焰在跳，靠布上灯位那一点忽明忽暗。
 // 字幕走 A0 那种左对齐排法（右侧站着影人，居中会压在身上）。
-function drawZ1(c, ctx, tau) {
-  const u = tau;                                                     // Z1 从段首起算
+function drawZ1(c, ctx, u) {
   stage(c, ctx, { rods: { neck: 1, handFront: 1, handBack: 1 } });
   const f = flame(ctx.t);
   const fl = 1 + 0.30 * fbm1(ctx.t * 3.1, 41) + 0.15 * fbm1(ctx.t * 9.0, 42);   // 比 flame() 更明显的一跳一跳
@@ -44,8 +43,8 @@ const PX = -200;                                                         // 两�
 const OLD = { foot: [PX, 0, 0], fwd: [1, 0, 0] };                        // 老艺人：站在影人正后方，面朝布
 const YOUNG0 = [PX, 0, -1050], YOUNG1 = [PX, 0, -250];                   // 新人：从布的左边走进来，在老人身旁站定
 const mix3 = (a, b, u) => a.map((v, i) => lerp(v, b[i], u));
-function drawZ2(c, ctx, tau) {
-  const u = tau - T.Z2, t = ctx.t, dur = SEQ.shots[1].dur;
+function drawZ2(c, ctx, u) {
+  const t = ctx.t, dur = 13;                                         // 设计时长，不是 plan.js 里的实际时长
   const walk = ramp(u, 0.6, 5.0, EASE.draw), reach = ramp(u, 4.2, 5.6, EASE.draw);
   const give = ramp(u, 5.6, 7.6, EASE.draw), back = ramp(u, 7.4, 9.2, EASE.settle);
   const flick = ramp(u, 9.6, 10.4, EASE.settle) * (1 - ramp(u, 11.2, 12.6, EASE.sine));   // 新手指头一动
@@ -78,8 +77,8 @@ function drawZ2(c, ctx, tau) {
 
 // ---------- Z3 片名 ----------
 // 回到片头那个机位（武生站在亮子右侧、灯在它身后），画面静止，片名落在静处，然后暗回第 0 帧那片黑。
-function drawZ3(c, ctx, tau) {
-  const u = tau - T.Z3, D = SEQ.shots.at(-1).dur;
+function drawZ3(c, ctx, u) {
+  const D = 10;                                                      // 设计时长，不是 plan.js 里的实际时长
   stage(c, ctx, { rods: { neck: 1, handFront: 1, handBack: 1 } });
   const inn = ramp(u, 0.9, 2.6, EASE.sine);                          // 版式和 A3 同一处：左侧静处
   if (inn > 0) {
@@ -90,10 +89,14 @@ function drawZ3(c, ctx, tau) {
   if (bk > 0) { c.fillStyle = bk >= 0.999 ? '#000' : rgba('#000', bk); c.fillRect(0, 0, W, H); }
 }
 
+// 重排后每镜都短了（Z1 11→9、Z2 13→10、Z3 10→7），下面三个函数里的秒数还是按设计时长写的，
+// 所以在入口把镜内秒还原成设计秒：动画快慢不变、只是被压缩，末帧仍是设计末帧，不会半路截断。
+// Z3 的末帧必须正好落在设计末秒上，末帧才是纯黑、才对得上第 0 帧。
+const K = { Z1: 11 / 9, Z2: 13 / 10, Z3: 10 / 7 };
 export function drawZ(c, tau, ctx) {
-  if (tau < T.Z2) return drawZ1(c, ctx, tau);
-  if (tau < T.Z3) return drawZ2(c, ctx, tau);
-  return drawZ3(c, ctx, tau);
+  if (tau < T.Z2) return drawZ1(c, ctx, tau * K.Z1);
+  if (tau < T.Z3) return drawZ2(c, ctx, (tau - T.Z2) * K.Z2);
+  return drawZ3(c, ctx, (tau - T.Z3) * K.Z3);
 }
 
 // 交接：Z3 的机位与片头一致，主会话拿它和 A-open 比

@@ -143,12 +143,16 @@ function drawR2b(c, u, t) {
   label(c, `刀口 ${Math.round(wc * NHOLES.wang)}`, cx[0], 742, { size: 20, color: C.boneSoft, align: 'center', alpha: la });
   label(c, `刀口 ${Math.round(sc * NHOLES.south)}`, cx[1], 742, { size: 20, color: C.boneSoft, align: 'center', alpha: la });
   c.save(); c.globalAlpha = la; c.strokeStyle = LINE_SOFT(1.4); c.lineWidth = 1; c.beginPath(); c.moveTo(W / 2, 220); c.lineTo(W / 2, 720); c.stroke(); c.restore();
-  caption(c, tx('R2b', 'a'), win(u, 1.2, SEQ.shots[1].dur - 0.2, 0.4));
+  caption(c, tx('R2b', 'a'), win(u, 1.2, 9.8, 0.4));
   label(c, tx('R2b', 'note'), W - 120, 1058, { size: 15, color: rgba(C.bone, 0.4), align: 'right', alpha: ramp(u, 4.5, 5.6, EASE.sine) });
 }
 
+// 重排后每镜都短了，下面两个函数里的秒数还是按设计时长（R2a 36、R2b 10）写的，
+// 所以在入口把段内秒还原成设计秒：动画快慢不变、只是被压缩，末帧仍是设计末帧，不会半路截断。
+// 只缩放动画用的时间，ctx.t（全片时间，灯焰、呼吸）不动。
+const K_A = 36 / 18, K_B = 10 / 6;
 export function drawR2(c, tau, ctx) {
   const t = ctx?.t ?? tau;
-  if (tau < T.R2b) return drawR2a(c, tau, t);
-  return drawR2b(c, tau - T.R2b, t);
+  if (tau < T.R2b) return drawR2a(c, tau * K_A, t);
+  return drawR2b(c, (tau - T.R2b) * K_B, t);
 }
