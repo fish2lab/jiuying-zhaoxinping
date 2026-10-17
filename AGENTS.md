@@ -9,6 +9,8 @@
 - 段和镜都可以标 `status`：整段施工写段上，已施工的段里夹一两镜待做的，写在那一镜自己的 `status` 上（B 段就是这么排的）。`poc` 版剪辑只收标了 `poc` 的镜头。
 - 比喻不当场说明用。「隔空对饮」这类说法是文档里编排的思路，画面上不出现酒杯、不出现隔着屏幕碰杯的动作。全片不解释「这片子没有图片素材 / 由代码画」。
 - 讲结构的镜头（光路、两副结构、后台）把灯、影人、布摆进立体空间：`src/engine/space.js` 正交轴测镜头，画具在 `src/art/bench.js`。不要把灯、皮、布画成平铺在黑底上的三张卡片，那样光路是错的。
+- 影人分三层：`src/puppet/kit.js` 是刻刀（纹样、定稿、画法），`heads.js` 是头茬（阳刻空脸 / 阴刻实脸、参数化的帽），`wusheng.js` 是影身和武生本人；旦净丑和樊梨花都在这套上改配色、换头。一片皮在草稿层上按 source-over 并排染色，整片再 multiply 到透过率层：同一片皮上的颜色不相乘，两片皮叠起来才相乘。新纹样加在 kit.js，别在镜头文件里画影人。
+- 可玩网页「你来耍签」：`play.html` + `src/play/`，`node tools/build-play.mjs` 出 `dist/play.html`，`node tools/play-shot.mjs` 截四张验收图。它只用影人导出的 API，影人改了要重跑一次。
 - 颜色和字只从 `src/engine/tokens.js` 取，缓动只用 `EASE` 里起了名的几条。全片只有影人有彩色。
 - 新一轮：新建 `src/shots/R*.js`，在 `src/film.js` 的 `DRAW` 登记，`plan.js` 里该段 `status` 改 `'poc'`。一轮一个 worktree，只改自己的文件。
 - 验收靠看图：`node tools/frames.mjs --cut R2 --grid 24`，整帧用 `--at`。不搭 E2E。
