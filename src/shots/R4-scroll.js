@@ -2,19 +2,22 @@
 //
 // R4a 影卷与剧目：灯下一页手抄影卷的特写，竖行自右向左；一根手指的剪影顺着一行往下点（正在唱的那一句）；左边暗处浮出几本戏名。
 // R4b 两合水：两条旋律线从左右流来，一条平一条花，在中间并成一条（示意，不是记谱）。
-// R4c 三请樊梨花：全片唯一热闹的一段。樊梨花披甲出场，马鞭一扬，身后的皮旗翻成一片，锣鼓全上。
+// R4c 三请樊梨花：全片唯一热闹的一段，跟着一分钟真实唱段录音演。樊梨花和薛丁山对戏，每个程式动作（亮相、扬鞭、转身、踢腿、请）
+//      卡在录音的一个重拍上，唱段里只随板点头；重拍表在 src/art/R4-song.js（tools/song-beats.mjs 从录音算）。
 // R4d 谱：影卷的一页和一段代码并排，同样大小，两种竖行。
 //
-// 影人是新角色（src/puppet/r4-fan.js，披甲女将），复用 wusheng 的画法与投影，不改它。
+// 影人：樊梨花是 src/puppet/r4-fan.js（披甲女将），薛丁山借 wusheng.js 的武生；两边都只用导出的函数和关节名。
 // 待机的小动作（灯焰、翎子、旗子摆动）按全片时间 ctx.t 走，段与段相接不跳。
 import { clamp, lerp, ramp, win, keys, EASE, rng, noise1, hash } from '../engine/time.js';
 import { C, W, H, CX, rgba, mixHex } from '../engine/tokens.js';
-import { text, label, measure, addPoly, strokeOutline, spline, circle } from '../engine/paint.js';
+import { text, label, measure, addPoly, strokeOutline, spline, circle, mul } from '../engine/paint.js';
 import { cloth, flame, optics, lampGlow } from '../engine/light.js';
-import { LAMP, rod, project } from '../art/stage.js';
+import { LAMP, POSE_STAND, rod, project } from '../art/stage.js';
 import { caption } from '../art/bench.js';
 import { fill } from '../puppet/carve.js';
 import { solveFan, drawFan, rodsFan, POSE_FAN } from '../puppet/r4-fan.js';
+import { solve, drawPuppet, rodAnchors } from '../puppet/wusheng.js';
+import { SONG } from '../art/R4-song.js';
 import { shotStarts, seqById } from '../plan.js';
 
 const SEQ = seqById('R4'), T = shotStarts(SEQ);
@@ -315,17 +318,27 @@ function flagShape() {
   return FLAG;
 }
 const FCOL = [[C.red, C.yellow], [C.yellow, C.red], [C.green, C.yellow]];
-// 屏幕上的旗杆顶（投影之后）；画进透过率层之前反算回影人空间
-const FLAGS = [[300, 360, 0], [530, 270, 1], [1020, 240, 2], [1250, 310, 0], [1470, 250, 1], [1690, 340, 2]].map(([x, y, k], i) => ({ x, y, k, ph: hash(i, 17) * 6.28, t0: 1.85 + [2, 0, 4, 1, 5, 3][i] * 0.13 }));
-const BEATS = [9.0, 9.4, 9.8];
-const shake = u => BEATS.reduce((s, t) => s + (u > t ? Math.exp(-(u - t) * 3.4) * Math.sin((u - t) * 15) : 0), 0);
-// 翻旗：每个时刻起一道，从左到右挨个翻过去
-const FLIPS = [4.4, 7.2, 9.0, 9.4];
-const flipOf = (u, i) => FLIPS.reduce((s, t) => s + EASE.draw(clamp((u - t - i * 0.06) / 0.45)), 0);
+// 屏幕上的旗杆顶（投影之后）；画进透过率层之前反算回影人空间。旗站在两个影人的两边和中间，不挡脸
+const FLAGS = [[150, 330, 0], [340, 250, 1], [935, 215, 2], [1610, 255, 0], [1790, 330, 1]].map(([x, y, k], i) => ({ x, y, k, ph: hash(i, 17) * 6.28 }));
+
+// ---- 跟着录音走：节拍表在 src/art/R4-song.js（镜内秒），所有动作只由 u、ctx.t 和这张表算出来 ----
+const BT = SONG.beats.map(b => b[0]);
+// 编排写的是大约的秒数，落地时吸到最近的重拍上：重算节拍表之后动作仍然卡在拍上
+const at = t => BT.reduce((p, x) => (Math.abs(x - t) < Math.abs(p - t) ? x : p));
+const secAt = u => (SONG.sections.find(([, a, b]) => u >= a && u < b) || ['stop'])[0];
+// 重拍上整台一震（灯一跳、旗一晃），按强弱，很快衰减
+const shake = u => SONG.beats.reduce((s, [t, k]) => s + (u > t && u < t + 1.6 ? Math.min(1, k) * Math.exp(-(u - t) * 3.4) * Math.sin((u - t) * 15) : 0), 0);
+// 点头：板上每一下起音给一个很小的脉冲（α 函数，0.12 秒到顶），唱段里最明显，锣鼓里压小
+const NOD_K = { open: 0.6, gong: 0.3, sing: 1, push: 0.4, climax: 0.2, stop: 0 };
+const nod = u => SONG.hits.reduce((s, [t, k]) => { const x = u - t; return x > 0 && x < 1.2 ? s + NOD_K[secAt(t)] * k * (x / 0.12) * Math.exp(1 - x / 0.12) : s; }, 0);
+// 翻旗：锣鼓、推、高潮三种段落里够重的拍（强弱 ≥ 0.85）和三下镲，每个时刻起一道，从左到右挨个翻过去
+const FLIPS = SONG.beats.filter(([t, k]) => k >= 0.85 && ['gong', 'push', 'climax'].includes(secAt(t))).map(b => b[0]);
+const flipOf = (u, i) => FLIPS.reduce((s, t) => s + EASE.enter(clamp((u - t - i * 0.05) / 0.35)), 0);
+const RISE = at(1.2);   // 樊梨花落地亮相的那一拍，旗子跟着竖起来
 function flags(g, u, t) {
   const F = flagShape(), m = optics(1, D_FLAG, LAMP.s).m, sh = shake(u), SC = 0.92;
   for (const [i, Fl] of FLAGS.entries()) {
-    const rise = ramp(u, Fl.t0, Fl.t0 + 0.8, EASE.settle);
+    const rise = ramp(u, RISE + 0.1 + [2, 0, 4, 1, 3][i] * 0.12, RISE + 0.9 + [2, 0, 4, 1, 3][i] * 0.12, EASE.settle);
     if (rise <= 0) continue;
     const px = LAMP.x + (Fl.x - LAMP.x) / m, py = LAMP.y + (Fl.y - LAMP.y) / m + (1 - rise) * 760;
     const th = 0.07 * Math.sin(t * 1.6 + Fl.ph) + 0.025 * Math.sin(t * 3.3 + Fl.ph * 2) + 0.1 * sh * (i % 2 ? 1 : -1);
@@ -342,13 +355,75 @@ function flags(g, u, t) {
     g.restore();
   }
 }
-// 樊梨花的前手：两次扬鞭（1.7s 一次，5.6s 一次），锣鼓点上再抖一下
-const ARM = [[0, 0.75], [0.9, 0.85], [1.35, 2.85, EASE.sine], [1.68, 1.9, EASE.enter], [2.5, 2.15, EASE.settle], [5.0, 2.15], [5.35, 2.75, EASE.sine], [5.62, 1.9, EASE.enter], [6.4, 2.15, EASE.settle]];
-const WRIST = [[0, 0.1], [0.9, 0.1], [1.35, -0.5, EASE.sine], [1.68, 0.55, EASE.enter], [2.5, 0.15, EASE.settle], [5.0, 0.15], [5.35, -0.5, EASE.sine], [5.62, 0.55, EASE.enter], [6.4, 0.15, EASE.settle]];
-const armAt = u => keys(u, ARM) + 0.16 * shake(u);
+
+// ---- 程式动作：起、打、顿、收 ----
+// 每个动作卡在一个重拍 tb 上：先往反方向蓄一下（tb 前 pre 秒，sine），打出去（sd 秒，enter：一下就到、到了就停），
+// 在拍上定住 hold 秒（顿），再慢慢收回（settle）。home 是收回去的姿势，转身、上步之后 home 跟着改。
+// 姿势是一组关节角加根的位移：dx 屏幕横移，dy 竖移（负为上），sx 朝向（1 面朝左，-1 面朝右，过 0 就是转身）。
+const JOINTS = ['chest', 'head', 'armFrontU', 'armFrontF', 'handFront', 'armBackU', 'armBackF', 'legFront', 'legBack', 'dx', 'dy', 'sx'];
+const vec = o => JOINTS.map(k => o[k] || 0);
+const obj = v => Object.fromEntries(JOINTS.map((k, i) => [k, v[i]]));
+function choreo(home0, acts) {
+  let home = { ...home0 }; const K = [[-1, vec(home)]];
+  for (const a of acts) {
+    const tb = at(a.t), sd = a.sd || 0.12, pre = a.pre ?? 0.3, hold = a.hold ?? 0.5, rel = a.rel ?? 0.9;
+    const t0 = tb - sd - pre, cur = keys(t0, K);
+    while (K.length > 1 && K.at(-1)[0] >= t0) K.pop();      // 上一个动作还没收完就接下一个：从当时的姿势起
+    K.push([t0, cur]);
+    const st = typeof a.strike === 'function' ? a.strike(home) : a.strike, an = typeof a.antic === 'function' ? a.antic(home) : a.antic;
+    if (an) K.push([tb - sd, vec({ ...home, ...an }), EASE.sine]);
+    K.push([tb, vec({ ...home, ...st }), EASE.enter]);
+    K.push([tb + hold, vec({ ...home, ...st }), EASE.linear]);
+    if (a.home) home = { ...home, ...(typeof a.home === 'function' ? a.home(home) : a.home) };
+    K.push([tb + hold + rel, vec(home), EASE.settle]);
+  }
+  return u => obj(keys(u, K));
+}
+// 樊梨花（面朝左，站在右边）。home 是攥鞭垂在身前；亮相是鞭举过头、后手往后撑
+const F_HOME = { armFrontU: 0.6, armFrontF: 0.5, handFront: 0.15, armBackU: -0.3, armBackF: -0.34, legFront: 0.14, legBack: -0.12, sx: 1 };
+const F = {
+  liang: { antic: { armFrontU: 0.6, chest: 0.05, dy: 6 }, strike: { armFrontU: 2.55, armFrontF: 0.25, handFront: -0.25, armBackU: -0.95, armBackF: -0.5, chest: -0.05, head: 0.1, legFront: 0.32, legBack: -0.22 }, hold: 0.7 },
+  whip: { antic: { armFrontU: 2.9, armFrontF: 0.6, handFront: -0.7, chest: 0.07 }, strike: { armFrontU: 1.55, armFrontF: 0.05, handFront: 0.75, chest: -0.09, armBackU: -0.7, head: -0.04 }, hold: 0.45, pre: 0.4 },
+  kick: { antic: { legFront: -0.25, chest: -0.06, dy: 10 }, strike: { legFront: 1.3, legBack: -0.02, chest: 0.14, armFrontU: 2.3, armBackU: -1.1, head: 0.06, dy: -18 }, hold: 0.5, rel: 0.8 },
+  turn: { antic: { dy: -14, chest: -0.05 }, strike: h => ({ sx: -h.sx }), home: h => ({ sx: -h.sx }), sd: 0.22, hold: 0.25, rel: 0.5 },
+};
+const fan = choreo(F_HOME, [
+  { t: 4.5, ...F.whip }, { t: 8.8, ...F.liang, hold: 0.5 },
+  { t: 13.75, ...F.whip }, { t: 16.15, ...F.liang },
+  { t: 25.4, ...F.turn },                                   // 头一回请：背过身去
+  { t: 35.4, ...F.turn },                                   // 再请：转回来
+  { t: 38.2, ...F.kick }, { t: 41.5, ...F.whip }, { t: 46.4, ...F.liang }, { t: 50.5, ...F.kick },
+  { t: 53.2, antic: { chest: 0.06, legFront: -0.15 }, strike: h => ({ dx: h.dx - 110, legFront: 0.5, legBack: -0.35 }), home: h => ({ dx: h.dx - 110 }), sd: 0.3, hold: 0.25, rel: 0.6 },
+  { t: 54.5, ...F.whip, hold: 0.6, strike: { ...F.whip.strike, armFrontU: 1.75, chest: -0.12 } },
+  { t: 58.8, ...F.liang, hold: 99 },                         // 最后一下镲：定住，直到这一镜完
+]);
+// 薛丁山（面朝右，站在左边）。home 是武生的站姿；请是两手拱在胸前、身子往前俯
+const X_HOME = { armFrontU: 0.5, armFrontF: 0.62, handFront: 0.15, armBackU: -0.22, armBackF: -0.28, legFront: 0.1, legBack: -0.09, sx: -1 };
+const X = {
+  liang: { antic: { armFrontU: 0.2, chest: 0.05, dy: 6 }, strike: { armFrontU: 2.2, armFrontF: 1.0, handFront: -0.2, armBackU: -1.25, armBackF: -0.3, chest: -0.05, head: 0.08, legFront: 0.35, legBack: -0.25 }, hold: 0.7 },
+  point: { antic: { armFrontU: 0.9, armFrontF: 1.4 }, strike: { armFrontU: 1.6, armFrontF: 0.05, handFront: 0, chest: -0.06 }, hold: 0.6 },
+  qing: { antic: { chest: 0.05, head: 0.05 }, strike: { chest: -0.2, head: -0.15, armFrontU: 1.25, armFrontF: 0.75, armBackU: 1.05, armBackF: 0.75, legFront: 0.25 }, hold: 1.0, rel: 1.1, pre: 0.4 },
+};
+const XUE_IN = at(11.8);   // 锣鼓一紧，薛丁山上场落在这一拍
+const xue = choreo(X_HOME, [
+  { t: 11.8, ...X.liang, pre: 0.05 }, { t: 15.1, ...X.point }, { t: 16.15, ...X.liang },
+  { t: 18.4, ...X.qing },                                    // 一请
+  { t: 29.9, ...X.qing },                                    // 二请
+  { t: 44.7, ...X.qing, strike: { ...X.qing.strike, chest: -0.32, head: -0.22 }, hold: 1.3 },   // 三请，俯得更深
+  { t: 48.2, ...X.liang },
+  { t: 53.2, antic: { chest: 0.06, legFront: -0.15 }, strike: h => ({ dx: h.dx + 110, legFront: 0.5, legBack: -0.35 }), home: h => ({ dx: h.dx + 110 }), sd: 0.3, hold: 0.25, rel: 0.6 },
+  { t: 56.6, ...X.liang }, { t: 58.8, ...X.point, hold: 99 },
+]);
+// 朝向：把影人空间的每块皮绕根的竖线镜像（sx 从 1 过 0 到 -1 就是转身）
+const mirror = (M, x0, sx) => Object.fromEntries(Object.entries(M).map(([k, m]) => [k, mul([sx, 0, 0, 1, x0 * (1 - sx), 0], m)]));
+const POSE_KEYS = ['chest', 'head', 'armFrontU', 'armFrontF', 'handFront', 'armBackU', 'armBackF', 'legFront', 'legBack'];
+// 下摆（连着腿）挂在腰上：身子俯仰时下摆反着转回来大半，脚还踩在原地（不然一俯身脚就离了地）
+const jointsOf = p => ({ ...Object.fromEntries(POSE_KEYS.map(k => [k, p[k]])), skirt: -0.85 * p.chest });
+const F_X = 1240, X_X = 640, BASE_Y = 958, PS = 0.7;
+
 function drawR4c(c, ctx, u) {
-  const f = flame(ctx.t), sh = shake(u);
-  const calm = ramp(u, 10.3, 11.8, EASE.sine), k = (0.92 + 0.08 * Math.abs(sh)) * (1 - 0.16 * calm);
+  const f = flame(ctx.t), sh = shake(u), nd = nod(u);
+  const calm = ramp(u, SONG.len - 0.4, SONG.len + 1.2, EASE.sine), k = (0.92 + 0.08 * Math.abs(sh)) * (1 - 0.16 * calm);
   const L = { x: LAMP.x + f.dx, y: LAMP.y + f.dy };
   cloth(c, L.x, L.y, k * f.k, [0, 0, W, H], { spread: 1.5 });
   // 旗：一层投影
@@ -356,26 +431,49 @@ function drawR4c(c, ctx, u) {
   flags(g, u, ctx.t);
   const OF = optics(1, D_FLAG, LAMP.s);
   ctx.P.project(c, { lx: L.x, ly: L.y, m: OF.m, w: OF.w, scale: ctx.scale, alpha: clamp(k * 1.2) });
-  // 樊梨花：一个箭步从灯那边落到布上（影子由大而虚变小变实）
-  const enter = ramp(u, 0.1, 1.2, EASE.linear), X = lerp(1020, 820, EASE.settle(enter)), d = D_FAN + 0.42 * (1 - EASE.enter(enter));
-  const vel = (armAt(u) - armAt(u - 0.05)) / 0.05, swing = clamp(-vel * 0.28, -0.5, 1);
-  const a = { ...POSE_FAN, chest: 0.015 * Math.sin(ctx.t * 0.9) + sh * 0.03, head: 0.03 * Math.sin(ctx.t * 1.1),
-    armFrontU: armAt(u), armFrontF: 0.34 + 0.1 * Math.sin(ctx.t * 1.3), handFront: keys(u, WRIST),
-    armBackU: -0.3 + 0.04 * Math.sin(ctx.t * 1.2), legFront: keys(u, [[0, 0.45], [1.2, 0.14, EASE.settle]]), legBack: keys(u, [[0, -0.4], [1.2, -0.12, EASE.settle]]) };
-  const M = solveFan({ x: X, y: 958, s: 0.72, a });
+
+  // 薛丁山：锣鼓一紧从左边走上来（每步一颠），落在拍上亮相
+  const walk = ramp(u, XUE_IN - 1.4, XUE_IN, EASE.settle), xp = xue(u);
+  if (walk > 0) {
+    const bob = walk < 1 ? -14 * Math.abs(Math.sin(walk * Math.PI * 3)) : 0;
+    const x0 = lerp(-260, X_X, walk) + xp.dx;
+    const a = { ...POSE_STAND, ...jointsOf(xp), chest: xp.chest + 0.012 * Math.sin(ctx.t * 0.9 + 1), head: xp.head - 0.04 * nd };
+    if (walk < 1) { a.legFront = 0.1 + 0.45 * Math.sin(walk * Math.PI * 3); a.legBack = -0.09 - 0.4 * Math.sin(walk * Math.PI * 3); }
+    const M = mirror(solve({ x: x0, y: BASE_Y + xp.dy + bob, s: PS, a }), x0, xp.sx);
+    g = ctx.P.begin(ctx.scale);
+    drawPuppet(g, M, { alpha: 1, t: ctx.t, ribbon: 0.15 * Math.sin(ctx.t * 1.3) + 0.3 * Math.abs(sh) });
+    ctx.P.project(c, { lx: L.x, ly: L.y, m: 1, w: 0, scale: ctx.scale, alpha: clamp(k * 1.2) });
+    const R = rodAnchors(M), FOOT = { neck: [x0 + 70 * xp.sx, 1500], handFront: [x0 - 140 * xp.sx, 1560], handBack: [x0 + 330 * xp.sx, 1520] };
+    for (const key of ['neck', 'handFront', 'handBack']) rod(c, R[key], FOOT[key]);
+  }
+
+  // 樊梨花：一个箭步从灯那边落到布上（影子由大而虚变小变实），落地那一拍亮相
+  const enter = ramp(u, 0.1, RISE, EASE.linear), fp = fan(u);
+  const x0 = lerp(1130, F_X, EASE.settle(enter)) + fp.dx, d = D_FAN + 0.42 * (1 - EASE.enter(enter));
+  const land = keys(u, [[0, 0], [RISE - 0.12, 0], [RISE, 1, EASE.enter], [RISE + 0.7, 1, EASE.linear], [RISE + 1.6, 0, EASE.settle]]);
+  const pose = { ...fp };
+  for (const [kk, v] of Object.entries(F.liang.strike)) pose[kk] = lerp(pose[kk], v, land);
+  const vel = (fan(u).armFrontU - fan(u - 0.05).armFrontU) / 0.05, swing = clamp(-vel * 0.28, -0.5, 1);
+  const a = { ...POSE_FAN, ...jointsOf(pose), chest: pose.chest + 0.015 * Math.sin(ctx.t * 0.9) + sh * 0.03, head: pose.head + 0.03 * Math.sin(ctx.t * 1.1) - 0.05 * nd,
+    armFrontF: pose.armFrontF + 0.05 * Math.sin(ctx.t * 1.3), armBackU: pose.armBackU + 0.04 * Math.sin(ctx.t * 1.2) };
+  const M = mirror(solveFan({ x: x0, y: BASE_Y + fp.dy, s: PS, a }), x0, fp.sx);
   const appear = ramp(u, 0.05, 0.6, EASE.sine);
   g = ctx.P.begin(ctx.scale);
   drawFan(g, M, { alpha: appear, t: ctx.t, plume: 1, whip: 1, swing });
   const { m, w } = optics(1, d, LAMP.s);
   ctx.P.project(c, { lx: L.x, ly: L.y, m, w, scale: ctx.scale, alpha: clamp(k * 1.2) });
-  const R = rodsFan(M), FOOT = { neck: [X + 70, 1500], handFront: [X - 140, 1560], handBack: [X + 330, 1520] };
+  const R = rodsFan(M), FOOT = { neck: [x0 + 70 * fp.sx, 1500], handFront: [x0 - 140 * fp.sx, 1560], handBack: [x0 + 330 * fp.sx, 1520] };
   for (const key of ['neck', 'handFront', 'handBack']) rod(c, project(R[key], m, L), FOOT[key], { alpha: appear });
-  // 锣鼓点上灯一跳
-  if (sh > 0) lampGlow(c, L.x, L.y, 620, 0.2 * Math.abs(sh), { tight: 0.3 });
-  // 戏名写在布上（照片头 A3 的写法）；最后一锤之后换成一句说明
-  const tA = win(u, 0.9, 10.0, 0.6);
-  text(c, tx('R4c', 'a'), W - 96, 150, { size: 80, color: C.ink, align: 'right', tracking: 0.08, alpha: tA, p: ramp(u, 0.9, 2.2, EASE.linear) });
-  const tb = win(u, 10.5, 13.8, 0.5);
+
+  // 重拍上灯一跳；三下镲亮得更狠
+  const flash = SONG.crashes.reduce((s, t) => s + (u > t ? Math.exp(-(u - t) * 2.6) : 0), 0);
+  if (sh > 0 || flash > 0.01) lampGlow(c, L.x, L.y, 620, 0.2 * Math.max(0, sh) + 0.35 * flash, { tight: 0.3 });
+  // 戏名写在布的左上角（照片头 A3 的写法），下面一行等宽小字记唱段录音；薛丁山上场前退掉
+  const tA = win(u, 0.9, XUE_IN - 1.6, 0.6);
+  text(c, tx('R4c', 'a'), 96, 150, { size: 80, color: C.ink, tracking: 0.08, alpha: tA, p: ramp(u, 0.9, 2.2, EASE.linear) });
+  label(c, tx('R4c', 'credit'), 104, 200, { size: 19, color: rgba(C.ink, 0.66), alpha: win(u, 1.8, XUE_IN - 1.6, 0.6) });
+  // 唱起来、动作收小的时候，底下一句说明
+  const s0 = SONG.sections.find(s => s[0] === 'sing'), tb = win(u, s0[1] + 1.6, s0[2] - 2.2, 0.6);
   text(c, tx('R4c', 'b'), CX, 1004, { size: 36, color: C.ink, align: 'center', tracking: 0.04, alpha: tb });
   label(c, tx('R4c', 'src'), CX, 1044, { size: 17, color: rgba(C.ink, 0.6), align: 'center', alpha: tb });
 }
@@ -412,7 +510,7 @@ function drawR4d(c, ctx, u) {
   text(c, tx('R4d', 'a'), CX, 1004, { size: 36, color: C.bone, align: 'center', tracking: 0.04, alpha: win(u, 0.6, 6.8, 0.5) });
 }
 
-// 重排后每镜都短了（R4a 14→9、R4b 12→6、R4d 7→4；R4c 还是 14），下面四个函数收到的秒数还是按设计时长写的，
+// 重排后每镜都短了（R4a 14→9、R4b 12→6、R4d 7→4；R4c 跟着录音走，镜内秒就是录音的秒），下面四个函数收到的秒数还是按设计时长写的，
 // 所以在入口把镜内秒还原成设计秒：动画快慢不变、只是被压缩，末帧仍是设计末帧，不会半路截断。
 const K = { R4a: 14 / 9, R4b: 12 / 6, R4c: 1, R4d: 7 / 4 };
 export function drawR4(c, tau, ctx) {

@@ -10,6 +10,9 @@ const tmp = resolve(ROOT, 'out/render-tmp'); rmSync(tmp, { recursive: true, forc
 const pages = [await openFilm('cut=' + cut)];
 const { DUR, FPS } = pages[0].info, from = +arg('from', 0), to = +arg('to', DUR), F0 = Math.round(from * FPS), N = Math.round(to * FPS) - F0;
 console.log(`${cut}: ${N} 帧 × ${jobs} 路 → ${out}`);
+// 唱段录音读没读到（读不到就是合成锣鼓顶上，片子照样出，但要让人知道）
+const songs = await pages[0].page.evaluate(() => __film.songs);
+console.log(songs.length ? `录音：${songs.join('、')}` : '录音：没读到（$YING_REFS 下没有），R4c 用合成锣鼓');
 writeFileSync(resolve(tmp, 'audio.wav'), Buffer.from(await pages[0].page.evaluate(({ a, d }) => __film.mixdown(a, d), { a: from, d: N / FPS }), 'base64'));
 for (let j = 1; j < jobs; j++) pages.push(await openFilm('cut=' + cut));
 const t0 = Date.now(); let done = 0;
