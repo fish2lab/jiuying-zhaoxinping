@@ -10,7 +10,7 @@
 import { clamp, lerp, TAU, hash, rng, fbm1 } from '../engine/time.js';
 import { C, rgba, mixHex } from '../engine/tokens.js';
 import { layer, reset, spline, polyPath, apply } from '../engine/paint.js';
-import { PARTS, solve, rodAnchors } from '../puppet/wusheng.js';
+import { PARTS, FACE, solve, rodAnchors } from '../puppet/wusheng.js';
 import { POSE_STAND } from '../art/stage.js';
 import { inside, cloudCurl, crescent } from '../puppet/carve.js';
 import { LINE, LINE_SOFT } from './bench.js';
@@ -25,31 +25,30 @@ export const ROOTX = SHEET.x + SHEET.w * 0.54;
 const ORDER = Object.entries(PARTS).sort((a, b) => a[1].order - b[1].order).map(([k]) => k);
 const PM = solve({ x: ROOTX, y: PUPPET.y, s: PUPPET.s, a: POSE_STAND });
 const tp = (m, arr) => arr.map(q => apply(m, q));
-// 脸：照 wusheng 的 PROFILE 描一条侧脸（那里没导出，这里按同一组数补上）
-const FACE = [[-36, -854], [-40, -836], [-44, -818], [-58, -790], [-47, -781], [-45, -773], [-38, -769], [-42, -763], [-37, -753], [-21, -743], [2, -741], [8, -770], [12, -810], [10, -854]];
-const FACE_LINES = [
-  [[[-34, -815], [-20, -822], [-4, -820], [10, -829]], 7],
-  [[[-37, -804], [-25, -808], [-10, -806], [3, -800]], 3.5],
-  [[[-33, -801], [-21, -799], [-8, -800]], 2.4],
-  [[[-41, -765], [-34, -765]], 2.4],
-];
+// 脸与脸上的墨线：从部件表里取（头茬那块皮的 ink，红唇之类带颜色的不算）
+const FACE_LINES = PARTS.head.ink.filter(k => !k.color).map(k => [k.pts, k.w]);
 let DESIGN = null;
 function design() {
   if (DESIGN) return DESIGN;
   const lines = [], holes = [], fills = [], contours = [];
+  let pieces = 0;
   for (const k of ORDER) {
-    const p = PARTS[k], m = PM[k];
-    const poly = tp(m, p.poly);
+    const m = PM[k];
     if (k === 'head') contours.push({ pts: tp(m, FACE), w: 2.6, closed: true });
-    contours.push({ pts: poly, w: 3.0, closed: true });
-    for (const h of p.holes) {
-      const hp = tp(m, h);
-      lines.push({ pts: hp, w: 1.7, closed: true });
-      holes.push({ poly: hp, k });
+    // 一块皮和挂在它上面的小皮（绒球、翎子、靴）一样处理
+    for (const p of [PARTS[k], ...(PARTS[k].subs || [])]) {
+      const piece = pieces++;
+      const poly = tp(m, p.poly);
+      contours.push({ pts: poly, w: 3.0, closed: true });
+      for (const h of p.holes) {
+        const hp = tp(m, h);
+        lines.push({ pts: hp, w: 1.7, closed: true });
+        holes.push({ poly: hp, k });
+      }
+      // 一块皮的底色，以及它上面染的别的颜色
+      fills.push({ poly, holes: p.holes.map(h => tp(m, h)), color: p.color, k, piece });
+      for (const x of p.extra || []) fills.push({ poly: tp(m, x.poly), holes: (x.holes || []).map(h => tp(m, h)), color: x.color, k, piece, zone: true });
     }
-    // 一块皮的底色，以及它上面染的第二种色（领、袖口、靴）
-    fills.push({ poly, holes: p.holes.map(h => tp(m, h)), color: p.color, k });
-    for (const x of p.extra || []) fills.push({ poly: tp(m, x.poly), holes: (x.holes || []).map(h => tp(m, h)), color: x.color, k });
     if (k === 'head') for (const [pts, w] of FACE_LINES) lines.push({ pts: tp(m, pts), w: w * 0.7, closed: false });
   }
   DESIGN = { lines, holes, fills, contours };
@@ -261,19 +260,34 @@ function cutEdges(l, holeP) {
   }
   l.restore();
 }
-// 涂彩：透明颜料 multiply 进透光的皮，孔不染
+// 刻空的脸里留下的皮：轮廓、眉眼（刻完脸以后补回来，不然被孔里的灯光盖住）
+function faceInk(l) {
+  l.save(); l.strokeStyle = C.black; l.lineJoin = 'round'; l.lineCap = 'round'; l.globalAlpha = 0.9;
+  for (const L of design().lines) if (!L.closed) { l.lineWidth = L.w * 1.3; l.stroke(pathOf(loc(L.pts), false)); }
+  l.restore();
+}
+// 涂彩：透明颜料 multiply 进透光的皮，孔不染。同一片皮上的几种颜色是并排染的：
+// 每片皮先在草稿层上按 source-over 一层层盖（后染的区先把底下抠掉再上色），整片再 multiply 到皮上
+let PG = null;
 function pigment(l, colors) {
   const cols = [C.red, C.yellow, C.green, C.black], D = design();
-  l.save(); l.globalCompositeOperation = 'multiply';
-  for (let i = 0; i < 4; i++) {
-    const a = colors[i]; if (a <= 0) continue;
-    l.globalAlpha = clamp(a) * (i === 3 ? 0.7 : 0.9); l.fillStyle = cols[i];
-    for (const f of D.fills) if (f.color === cols[i]) {
-      const path = pathOf(loc(f.poly)); for (const h of f.holes) pathOf(loc(h), true, path);
-      l.fill(path, 'evenodd');
+  const amt = col => { const i = cols.indexOf(col); return i < 0 ? clamp(colors[1]) * 0.6 : clamp(colors[i]) * (i === 3 ? 0.7 : 0.9); };
+  if (Math.max(...colors) <= 0) return;
+  if (!PG) PG = layer(SHEET.w, SHEET.h);
+  const t = PG.c;
+  for (let i = 0; i < D.fills.length;) {
+    let j = i; while (j < D.fills.length && D.fills[j].piece === D.fills[i].piece) j++;
+    reset(t); t.clearRect(0, 0, SHEET.w, SHEET.h);
+    for (let q = i; q < j; q++) {
+      const f = D.fills[q], path = pathOf(loc(f.poly));
+      if (f.zone) { t.globalCompositeOperation = 'destination-out'; t.globalAlpha = 1; t.fill(path); }
+      t.globalCompositeOperation = 'source-over'; t.globalAlpha = amt(f.color); t.fillStyle = f.color;
+      for (const h of f.holes) pathOf(loc(h), true, path);
+      t.fill(path, 'evenodd');
     }
+    l.save(); l.globalCompositeOperation = 'multiply'; l.drawImage(PG.cv, 0, 0); l.restore();
+    i = j;
   }
-  l.restore();
 }
 // 缀结合成：影人以外的皮剪掉（cut 0..1）
 function cutaway(l, cut) {
@@ -291,7 +305,7 @@ export function hideCraft(c, st = {}) {
   film(l, st);
   pigment(l, colors);
   drawDesign(l, lineP);
-  if (holeP > 0) { punch(l, holeP); cutEdges(l, holeP); }
+  if (holeP > 0) { punch(l, holeP); cutEdges(l, holeP); faceInk(l); }
   cutaway(l, cut);
   c.save(); c.globalAlpha = clamp(alpha); c.drawImage(L1.cv, SHEET.x, SHEET.y); c.restore();
 }
