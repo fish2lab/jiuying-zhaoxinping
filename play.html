@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>你来耍签</title>
+<style>
+/* 颜色和字体由 src/play/main.js 从 tokens.js 写进这些变量 */
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night); overscroll-behavior: none; }
+canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; user-select: none; -webkit-user-select: none; }
+.hud { position: fixed; top: 0; left: 0; box-sizing: border-box; width: min(100vw, 460px); padding: 18px 16px; color: var(--ink); pointer-events: none; }
+h1 { margin: 0; font: 30px/1.2 var(--kai); letter-spacing: .12em; font-weight: normal; }
+#hint { margin: 6px 0 0; font: 15px/1.55 var(--kai); color: var(--inkSoft); }
+#read { margin: 12px 0 0; font: 12px/1.6 var(--mono); white-space: pre; }
+.row { display: flex; align-items: center; gap: 10px; margin-top: 10px; font: 14px/1 var(--kai); color: var(--inkSoft); pointer-events: auto; }
+#d { flex: 0 1 180px; min-width: 0; -webkit-appearance: none; appearance: none; height: 28px; background: transparent; cursor: pointer; }
+#d:focus { outline: none; }
+#d:focus-visible { outline: 1px dashed var(--inkSoft); outline-offset: 2px; }
+#d::-webkit-slider-runnable-track { height: 2px; background: var(--inkSoft); }
+#d::-moz-range-track { height: 2px; background: var(--inkSoft); }
+#d::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -8px; border-radius: 50%; background: var(--ink); border: 0; }
+#d::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--ink); border: 0; }
+#swap { font: 14px/1 var(--kai); color: var(--ink); background: transparent; border: 1px solid var(--inkSoft); border-radius: 2px; padding: 6px 12px; cursor: pointer; margin-left: 4px; }
+#cap { margin: 12px 0 0; font: 17px/1.5 var(--kai); opacity: 0; transition: opacity .5s; }
+#cap.on { opacity: 1; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="hud">
+  <h1 id="title"></h1>
+  <p id="hint"></p>
+  <div id="read"></div>
+  <div class="row"><span id="near"></span><input id="d" type="range" min="0" max="0.5" step="0.01" value="0" aria-label="离布远近"><span id="far"></span><button id="swap" type="button"></button></div>
+  <p id="cap"></p>
+</div>
+<script type="module" src="src/play/main.js"></script>
+</body>
+</html>
