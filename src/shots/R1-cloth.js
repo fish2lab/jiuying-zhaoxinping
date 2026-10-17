@@ -1,6 +1,6 @@
 // 三 · 亮子（R1a–R1f）
 // R1a–R1d 是一条不切的滑行镜头，在一张等轴测的线稿地图上走：雪原和两条河 → 双龙城的城墙和平房 → 城东的打麦场。
-// 走到场院天就黑了：整张图暗下去，窗子一扇扇亮，场院中间那间影棚的布亮起来，是全图最亮的东西，
+// 走到场院天就黑了：整张图暗下去，窗子一扇扇亮，场院中间那座影戏台（R1c 立杆上梁，R1d 上顶、挂幕、绷布）的亮子亮起来，是全图最亮的东西，
 // 人从四面走过来坐下。R1f 镜头绕到布的正面推上去，直到看见经纬的织纹：灯在背面，光从线之间过来。
 //
 // 段内时间基准：T = shotStarts(SEQ)。雪、灯焰按 ctx.t（全片秒），窗和观众按段内秒。
@@ -18,6 +18,8 @@ const tx = (shot, key) => SEQ.shots.find(s => s.id === shot).text[key];
 // 对准点和缩放走单调三次插值（不过冲），滑行中途不停；朝向在 R1f 起手绕到布的正面。
 const ISO = { yaw: Math.PI / 4, pitch: 0.6 };
 const CLOTH_C = [BOOTH.x, BOOTH.y0 + BOOTH.ch / 2, BOOTH.z];
+// 推近布面的倍数按布宽折算：原来那块布宽 90，推到 21.5 倍正好铺满画幅；戏台的亮子宽 62，倍数跟着放大。
+const KS = 90 / BOOTH.cw;
 // [段内秒, 对准点, 缩放]。2026-10-16 重排：R1a/R1b/R1c 保持设计时长，R1d 12→8、R1f 11→6，
 // 所以前五个关键帧不动，R1d 和 R1f 里的四个按「落在该镜的百分之几」重新落到新时长上。
 const KEYS = [
@@ -29,9 +31,9 @@ const KEYS = [
   [12.7, [560, 0, 120], 1.3],
   [15.7, [690, 20, 150], 1.75],
   [18.3, [BOOTH.x, 30, BOOTH.z + 40], 2.6],
-  [T.R1f, [BOOTH.x, 46, BOOTH.z + 10], 3.8],
-  [T.R1f + 2.0, CLOTH_C, 21.5],
-  [END, [BOOTH.x, CLOTH_C[1] + 6, BOOTH.z], 72],
+  [T.R1f, [BOOTH.x, BOOTH.y0 + 6, BOOTH.z + 10], 3.8],
+  [T.R1f + 2.0, CLOTH_C, 21.5 * KS],
+  [END, [BOOTH.x, CLOTH_C[1] + 6 / KS, BOOTH.z], 72 * KS],
 ];
 function hermite(t, xs, ys) {
   const n = xs.length;
@@ -69,10 +71,10 @@ export function drawR1(c, tau, ctx) {
   const screenK = ramp(tau, T.R1d + 2.4, T.R1d + 3.8, EASE.settle);
   const u = tau - T.R1f;
   const cam = camera(tau);
-  // 织纹的线距是世界单位（布宽 90），布推近到 21 倍时一根线约 56 像素，正好看清经纬。
+  // 织纹的线距是世界单位，按 KS 折算：布铺满画幅时一根线约 56 像素，正好看清经纬。
   // rr 跟着镜头实际的放大倍数（z）走，不跟段内秒：推近到布边快出画时织纹已经换过来，
   // monolith 里那圈亮边（画在布面坐标里，会被放大）也跟着 rr 淡掉，不留一条亮框。
-  const fine = u > 0 ? { rr: ramp(cam.z, 5, 13, EASE.draw), pitch: 2.6 } : null;
+  const fine = u > 0 ? { rr: ramp(cam.z, 5 * KS, 13 * KS, EASE.draw), pitch: 2.6 / KS } : null;
   drawTown(c, ctx, cam, { tau, dusk, screenK, fine, snow: 1 - ramp(u, 2.5, 5.0, EASE.sine), labels: win(tau, 0.6, T.R1c + 1.2, 0.8) });
 
   caption(c, tx('R1a', 'cap'), win(tau, 0.8, T.R1b - 0.2, 0.5), false, 34);
