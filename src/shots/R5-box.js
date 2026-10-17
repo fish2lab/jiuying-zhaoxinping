@@ -259,7 +259,7 @@ function drawR5c(c, ctx, u) {
     if (age < 0 || age > LIFE) continue;
     const x = k < LAST ? lerp(2460, -680, clamp(age / SPAN)) : lerp(2460, CX + 40, EASE.settle(clamp(age / 0.85)));
     const a = clamp(Math.min(age * 3, (LIFE - age) * 3, 1)) * (k < LAST ? clear : 1);
-    passes.push({ ...headAt(familyTable(k), [x, 700], 2.4), alpha: a });
+    passes.push({ ...headAt(familyTable(Math.round(k * 127 / LAST)), [x, 770], 1.75), alpha: a });   // 64 颗走完一族 128 颗的五种帽，最后一颗是武生的盔
   }
   lit(c, ctx, passes);
   // 右上角计数
