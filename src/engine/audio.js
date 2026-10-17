@@ -1,5 +1,7 @@
-// 声音：全部用 WebAudio 现场合成，噪声用固定种子，不用录音素材。播放器（AudioContext）和出片（OfflineAudioContext）走同一个 schedule，
+// 声音：WebAudio 现场合成，噪声用固定种子。播放器（AudioContext）和出片（OfflineAudioContext）走同一个 schedule，
 // 听到的一样。噪声用固定种子生成，所以同一个 cue 每次出来的波形相同。
+// 只有一处用录音：R4c《三请樊梨花》的唱段（乐器 song）。录音不进仓库，页面开起来时经 /refs/ 读一次（loadSongs），
+// 读到了播放器和出片都放这段录音；读不到（dist 单文件双击打开、没有 ying-refs）就按节拍表用合成锣鼓顶上。
 //
 // 乐器按望奎皮影的伴奏来定：唢呐、大锣、堂鼓、梆子、四弦（拉弦）。片头那三个长音是向 2001 片头《查拉图斯特拉如是说》的
 // 致意：主音、属音、高八度主音，再一个大三和弦换小三和弦，鼓两音交替。只借这个结构，不用原曲的音色和配器。
@@ -144,7 +146,38 @@ export const INSTR = {
     return total + 0.5;
   },
 };
-const LONG = 10;   // 最长的乐器响多久，调度时往前多看这么多秒
+// 录音：R4c 的唱段。p.file 是 $YING_REFS 下的相对路径，p.dur 是选段长，p.off 是从选段第几秒开始放（播放器中途开播时），
+// p.beats 是节拍表里的重拍 [秒, 强弱]——录音没读到时，按这些点敲合成的堂鼓和大锣。录音直接进限幅器，不过混响（录音里自带场子的声音）。
+const SONGS = new Map();
+INSTR.song = function song(ac, out, t, p) {
+  const off = p.off || 0, len = (p.dur || 0), buf = SONGS.get(p.file);
+  if (buf) {
+    const s = ac.createBufferSource(), g = gainNode(ac, p.g || 1, out); s.buffer = buf; s.connect(g);
+    s.start(t, off, Math.max(0, Math.min(len, buf.duration - off))); return len;
+  }
+  for (const [bt, k] of p.beats || []) {
+    if (bt < off || bt >= off + len) continue;
+    const at = t + bt - off;
+    INSTR.drum(ac, out, at, { n: k >= 1 ? 36 : 43, g: 0.45 + 0.35 * Math.min(1, k) });
+    if (k >= 1.2) INSTR.gong(ac, out, at, { g: 0.55 });
+  }
+  return len;
+};
+INSTR.song.dry = true;
+// 页面开起来时把镜头表里用到的录音读进来。base 是 /refs/ 的地址；读不到的静默跳过（不报错，退回合成）
+export async function loadSongs(cueList, base) {
+  const files = [...new Set(cueList.filter(c => c[1] === 'song').map(c => c[2].file))];
+  await Promise.all(files.map(async f => {
+    try {
+      const r = await fetch(new URL(f, base));
+      if (!r.ok || r.status === 204) return;
+      const ab = await r.arrayBuffer(); if (!ab.byteLength) return;
+      SONGS.set(f, await new OfflineAudioContext(2, 1, 44100).decodeAudioData(ab));
+    } catch { /* 没有录音：用合成锣鼓 */ }
+  }));
+  return files.filter(f => SONGS.has(f));
+}
+const LONG = 10;   // 最长的乐器响多久，调度时往前多看这么多秒（带 dur 的持续音按自己的 dur 看）
 
 // 合成混响的脉冲响应（固定种子）
 function reverb(ac, out) {
@@ -158,11 +191,12 @@ export function schedule(ac, dst, cueList, t0, from, dur) {
   const lim = ac.createDynamicsCompressor(); lim.threshold.value = -6; lim.ratio.value = 12; lim.attack.value = 0.003; lim.release.value = 0.2; lim.connect(dst);
   const bus = gainNode(ac, 1, lim), rv = reverb(ac, lim); bus.connect(rv);
   for (const [at, kind, p] of cueList) {
-    if (at < from - LONG || at >= from + dur) continue;
+    if (at < from - Math.max(LONG, p.dur || 0) || at >= from + dur) continue;
     const f = INSTR[kind]; if (!f) continue;
-    if (at >= from) f(ac, bus, t0 + (at - from), p);
-    // 从中途开播时，已经开始的持续音（带 dur 的）用剩下的时长接上；短音就不补了
-    else if (p.dur && at + p.dur > from + 0.5) f(ac, bus, t0, { ...p, dur: at + p.dur - from });
+    const to = f.dry ? lim : bus;
+    if (at >= from) f(ac, to, t0 + (at - from), p);
+    // 从中途开播时，已经开始的持续音（带 dur 的）用剩下的时长接上，off 是已经过去的秒数（录音从这里接着放）；短音就不补了
+    else if (p.dur && at + p.dur > from + 0.5) f(ac, to, t0, { ...p, dur: at + p.dur - from, off: from - at });
   }
 }
 

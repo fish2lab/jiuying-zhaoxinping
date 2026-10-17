@@ -1,7 +1,7 @@
 // 播放器。URL 参数：?cut=poc|full|A|B（默认 poc），?t=秒，?bare 只要画布（出片、抽帧用），?autoplay
 import { W, H, FPS } from './engine/tokens.js';
 import { compile, renderAt, locate, cues } from './film.js';
-import { schedule, mixdown } from './engine/audio.js';
+import { schedule, mixdown, loadSongs } from './engine/audio.js';
 
 const Q = new URLSearchParams(location.search);
 const film = compile(Q.get('cut') || 'poc');
@@ -61,7 +61,12 @@ window.__film = {
   },
   pixels(tt, scale = 0.25) { const F = document.createElement('canvas'); F.width = W * scale; F.height = H * scale; const fc = F.getContext('2d', { willReadFrequently: true }); renderAt(film, fc, tt, scale); return Array.from(fc.getImageData(0, 0, F.width, F.height).data); },
   mixdown: (from, dur) => mixdown(CUES, from, dur),
+  songs: [],   // 读到了的录音（空 = 用合成锣鼓顶上）
 };
 
+// 录音（R4c 的唱段）经开发服务器的 /refs/ 读；file:// 打开的单文件读不到，直接退回合成，不去碰网络
+const songs = location.protocol === 'file:' ? Promise.resolve([]) : loadSongs(CUES, new URL('refs/', document.baseURI)).catch(() => []);
+
 const fontURL = window.__FONT_URL || new URL('fonts/wenkai-subset.woff2', document.baseURI).href;
-new FontFace('LXGW WenKai', `url(${fontURL})`).load().then(f => document.fonts.add(f)).catch(e => console.warn('font', e)).finally(() => { draw(); window.__ready = true; if (Q.has('autoplay')) toggle(); });
+const font = new FontFace('LXGW WenKai', `url(${fontURL})`).load().then(f => document.fonts.add(f)).catch(e => console.warn('font', e));
+Promise.all([font, songs]).then(([, got]) => { window.__film.songs = got; }).finally(() => { draw(); window.__ready = true; if (Q.has('autoplay')) toggle(); });
