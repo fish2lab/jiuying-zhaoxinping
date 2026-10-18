@@ -1,12 +1,11 @@
 // 开发用静态服务器（ES 模块不能走 file://）。node tools/serve.mjs [端口]
-// /refs/… 映射到仓库外的素材目录 $YING_REFS（默认 ~/Project/ying-refs），R4c 的唱段录音从这里读。
+// /refs/… 映射到素材目录 $YING_REFS（默认仓库里的 refs/），R4c 的唱段录音从这里读。
 // 素材不在时回 204（空），页面当作没有录音、退回合成，控制台不出 404。
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, resolve, normalize, sep } from 'node:path';
-import { homedir } from 'node:os';
 export const ROOT = resolve(new URL('..', import.meta.url).pathname);
-export const REFS = resolve(process.env.YING_REFS || resolve(homedir(), 'Project/ying-refs'));
+export const REFS = resolve(process.env.YING_REFS || resolve(ROOT, 'refs'));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.md': 'text/markdown; charset=utf-8', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg' };
 export function serve(port = 0) {
   const srv = createServer(async (req, res) => {

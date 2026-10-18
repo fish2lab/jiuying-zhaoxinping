@@ -13,4 +13,5 @@
 - 颜色和字只从 `src/engine/tokens.js` 取，缓动只用 `EASE` 里起了名的几条。全片只有影人有彩色。
 - 新一轮：新建 `src/shots/R*.js`，在 `src/film.js` 的 `DRAW` 登记，`plan.js` 里该段 `status` 改 `'poc'`。一轮一个 worktree，只改自己的文件。
 - 验收靠看图：`node tools/frames.mjs --cut R2 --grid 24`，整帧用 `--at`。不搭 E2E。
-- 参考图不进仓库。事实先进 `叙事与分镜.md` 的事实表，标明「已核/二手/待核」，再进字幕。
+- 素材：`refs/` 里只放施工必需的四个文件——《三请樊梨花》原录音 mp3 和裁好的 `r4c-song.wav`（`npm run render` 和 `tools/song-beats.mjs` 默认读这里，`$YING_REFS` 可改）、文化馆带尺寸的影人海报、《人民日报》2023 那份 PDF。完整字体 `fonts/LXGWWenKai-Regular.ttf`（OFL）也在仓库里，改了字幕直接 `npm run font`。其余参考图和音频不进仓库，留在用户本机 `~/Project/ying-refs/`。录音和海报有版权、仓库是私有的：**仓库转公开前，先把 `refs/` 从 git 历史里清掉**（`git filter-repo --path refs --invert-paths`），只删文件不够。
+- 事实先进 `叙事与分镜.md` 的事实表，标明「已核/二手/待核」，再进字幕。

@@ -1,20 +1,19 @@
-// 从《三请樊梨花》录音里算 R4c 的节拍表，写进 src/art/R4-song.js（只放数字，录音本身不进仓库）。
+// 从《三请樊梨花》录音里算 R4c 的节拍表，写进 src/art/R4-song.js。
 //
 //   node tools/song-beats.mjs --explore        每秒一行：响度、低/中/高频、打击乐占比、起音数，用来挑选段
 //   node tools/song-beats.mjs                  按下面 PICK 的起止，算段落和锣鼓重拍，写 src/art/R4-song.js，
 //                                              并用 ffmpeg 把选段裁成 $YING_REFS/audio/r4c-song.wav（带淡入淡出、响度对齐）
 //
-// 录音在仓库外：$YING_REFS（默认 ~/Project/ying-refs）/audio/望奎皮影_三请樊梨花_张淑荣关海英_BV1xN411b7br.mp3。
+// 录音在 $YING_REFS（默认仓库里的 refs/）/audio/望奎皮影_三请樊梨花_张淑荣关海英_BV1xN411b7br.mp3。
 // 做法：ffmpeg 解成 22050 Hz 单声道 → 短时傅里叶（1024 点，跳 256）→ 中值滤波把频谱拆成「打击」和「谐波」两份（HPSS，
 // 沿频率方向平滑的是打击、沿时间方向平滑的是谐波）→ 打击那份的频谱通量取峰，就是锣鼓的起音；峰值高的算重拍。
 // 唱段与锣鼓段按每秒的打击占比分：人声和四弦是谐波，锣钹是宽带噪声。听不了，靠这几个数代替耳朵。
 import { execFileSync, spawnSync } from 'node:child_process';
 import { writeFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { homedir } from 'node:os';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
-const REFS = process.env.YING_REFS || resolve(homedir(), 'Project/ying-refs');
+const REFS = process.env.YING_REFS || resolve(ROOT, 'refs');
 const SRC = resolve(REFS, 'audio/望奎皮影_三请樊梨花_张淑荣关海英_BV1xN411b7br.mp3');
 const OUT_WAV = resolve(REFS, 'audio/r4c-song.wav');
 const FF = process.env.FFMPEG || 'ffmpeg';
