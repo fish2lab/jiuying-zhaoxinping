@@ -1,10 +1,12 @@
-// 六 · 卷（R4a–R4d）。没有录音的年代，一出戏靠一份谱重演。
+// 六 · 卷（R4a、R4b）与八 · 唱（R4c，段 X）。没有录音的年代，一出戏靠一份谱重演。
 //
-// R4a 影卷与剧目：灯下一页手抄影卷的特写，竖行自右向左；一根手指的剪影顺着一行往下点（正在唱的那一句）；左边暗处浮出几本戏名。
+// R4a 影卷与剧目：P3 留下的那盏灯不动，灯下浮出一页手抄影卷，竖行自右向左；一根手指的剪影顺着一行往下点（正在唱的那一句）；
+//      左边暗处浮出望奎常演的几本戏名。
 // R4b 两合水：两条旋律线从左右流来，一条平一条花，在中间并成一条（示意，不是记谱）。
-// R4c 三请樊梨花：全片唯一热闹的一段，跟着一分钟真实唱段录音演。樊梨花和薛丁山对戏，每个程式动作（亮相、扬鞭、转身、踢腿、请）
-//      卡在录音的一个重拍上，唱段里只随板点头；重拍表在 src/art/R4-song.js（tools/song-beats.mjs 从录音算）。
-// R4d 谱：影卷的一页和一段代码并排，同样大小，两种竖行。
+// R4c 三请樊梨花（段 X，接在后台 R3d 推进布里之后）：跟着真实唱段录音演 36 秒。樊梨花和薛丁山对戏，每个程式动作
+//      （亮相、扬鞭、转身、踢腿、请）卡在录音的一个重拍上，唱段里只随板点头；重拍表在 src/art/R4-song.js。
+//      画面在她第二回转身之后定住，灯慢慢暗下去，录音接着放，压在尾声下面渐弱（音量包络在 plan.js 的 cue 里）。
+// 原来的 R4d「影卷和代码并排」讲的是代码，2026-10-19 撤掉。
 //
 // 影人：樊梨花是 src/puppet/r4-fan.js（披甲女将），薛丁山借 wusheng.js 的武生；两边都只用导出的函数和关节名。
 // 待机的小动作（灯焰、翎子、旗子摆动）按全片时间 ctx.t 走，段与段相接不跳。
@@ -18,10 +20,10 @@ import { fill } from '../puppet/carve.js';
 import { solveFan, drawFan, rodsFan, POSE_FAN } from '../puppet/r4-fan.js';
 import { solve, drawPuppet, rodAnchors } from '../puppet/wusheng.js';
 import { SONG } from '../art/R4-song.js';
-import { shotStarts, seqById } from '../plan.js';
+import { shotStarts, seqById, shotById } from '../plan.js';
 
-const SEQ = seqById('R4'), T = shotStarts(SEQ);
-const tx = (shot, key) => SEQ.shots.find(s => s.id === shot).text[key];
+const SEQ = seqById('R4'), T = shotStarts(SEQ), TX = shotStarts(seqById('X'));
+const tx = (shot, key) => shotById(shot).text[key];
 const PLAY = '三请樊梨花';   // 卷首那一行写的戏名（取自镜头表）
 
 // ---------- 影卷的一页 ----------
@@ -159,7 +161,7 @@ function finger(c, tip, a) {
   const side = (s, hw) => along.map((l, i) => [tip[0] + dx * l + nx * hw[i] * s, tip[1] + dy * l + ny * hw[i] * s]);
   const cap = Array.from({ length: 9 }, (_, i) => { const q = Math.PI / 2 + (i / 8) * Math.PI; return [tip[0] + Math.cos(ang + q) * 11, tip[1] + Math.sin(ang + q) * 11]; });
   const outline = spline([...cap, ...side(-1, up), ...side(1, lo).reverse()], 8, true);
-  c.save(); c.globalAlpha = a;
+  c.save(); c.globalAlpha *= a;
   c.fillStyle = rgba(C.night, 0.26); c.save(); c.translate(18, 26); c.fill(addPoly(new Path2D(), outline)); c.restore();   // 落在纸上的影子
   c.fillStyle = mixHex(C.night, C.night2, 0.6); c.fill(addPoly(new Path2D(), outline));
   c.strokeStyle = rgba(C.lamp, 0.32); c.lineWidth = 2.4; c.lineCap = 'round';
@@ -182,7 +184,7 @@ const sungPt = (P, [ci, r]) => {
 // ---------- R4a 影卷与剧目 ----------
 const P_A = page(27, 31), PA = { x: 704, y: 30, rot: -0.012 };
 function drawR4a(c, ctx, u) {
-  const f = flame(ctx.t), on = ramp(u, 0, 1.4, EASE.sine);
+  const f = flame(ctx.t), on = ramp(u, 0, 1.4, EASE.sine) * (1 - ramp(u, 13.0, 13.95, EASE.sine));   // 末尾影卷沉进暗里，R4b 的两条线从暗里出来
   c.fillStyle = C.night; c.fillRect(0, 0, W, H);
   const z = lerp(1.035, 1, EASE.settle(clamp(u / 14)));           // 很慢地推近（14 = 设计时长）
   const s = u - 1.6, sp = s > 0 ? sungAt(s, P_A.rows) : [0, 0], pt = sungPt(P_A, sp);
@@ -197,13 +199,17 @@ function drawR4a(c, ctx, u) {
   // 剧目：左边暗处，一本一行
   const names = tx('R4a', 'b').split('　').filter(Boolean);
   names.forEach((n, i) => {
-    const t0 = 6.9 + i * 0.85, a = win(u, t0, 13.7, 0.5);
+    const t0 = 6.2 + i * 0.6, a = win(u, t0, 13.7, 0.5);
     if (a > 0) text(c, n, 116, 330 + i * 108, { size: 50, color: C.bone, alpha: a * 0.92, tracking: 0.04, p: ramp(u, t0, t0 + 0.8, EASE.linear) });
   });
   const ca = win(u, 0.8, 6.5, 0.5);
   caption(c, tx('R4a', 'a'), ca);
-  label(c, tx('R4a', 'src'), CX, 1046, { size: 17, color: C.boneSoft, align: 'center', alpha: ca });
+  label(c, tx('R4a', 'src'), CX, 1046, { size: 17, color: C.boneSoft, align: 'center', alpha: win(u, 6.9, 13.7, 0.5) });
+  // P3 末尾只剩那盏灯：灯光留在原处（P3 机位里灯焰落在屏上 547, 591），影卷浮上来时它慢慢散成纸上的暖光
+  const keep = 1 - ramp(u, 0.2, 2.2, EASE.sine);
+  if (keep > 0) { lampGlow(c, P3_LAMP[0] + f.dx * 0.5, P3_LAMP[1] + f.dy * 0.5, 235, 0.9 * keep * f.k, { tight: 0.5, core: 0.07 }); lampGlow(c, P3_LAMP[0], P3_LAMP[1], 52, keep * f.k, { tight: 0.9, core: 0.3 }); }
 }
+const P3_LAMP = [547, 591];
 
 // ---------- R4b 两合水 ----------
 // 两条旋律线：一条走得平（冀东小调），一条绕得花（外调、杂牌子曲），在中间并成一条。
@@ -265,7 +271,7 @@ function marks(c, pts, frac, gap, h, col, alpha) {
 }
 function drawR4b(c, ctx, u) {
   c.fillStyle = C.night; c.fillRect(0, 0, W, H);
-  c.save(); c.globalCompositeOperation = 'lighter';
+  c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = ramp(u, 0, 1.4, EASE.sine);   // 底下那团暖光从 R4a 留下的暗里慢慢起来
   const g0 = c.createRadialGradient(CX, MY, 0, CX, MY, 900);
   g0.addColorStop(0, rgba(C.lampDeep, 0.16)); g0.addColorStop(1, rgba(C.lampDeep, 0));
   c.fillStyle = g0; c.fillRect(0, 0, W, H); c.restore();
@@ -287,8 +293,13 @@ function drawR4b(c, ctx, u) {
   label(c, '冀东小调', 150, MY - 96, { size: 22, color: rgba(C.bone, 0.8), alpha: ramp(u, 2.4, 3.4, EASE.sine) });
   label(c, '外调 · 杂牌子曲', W - 150, MY - 150, { size: 22, color: rgba(C.bone, 0.8), align: 'right', alpha: ramp(u, 2.8, 3.8, EASE.sine) });
   label(c, '两合水', CX + 250, MY - 78, { size: 26, color: rgba(C.lamp, 0.9), alpha: ramp(u, 7.4, 8.4, EASE.sine) });
-  label(c, '示意：两条线是画法，不是乐谱', W - 150, 1030, { size: 15, color: rgba(C.bone, 0.38), align: 'right', alpha: ramp(u, 8.2, 9.2) });
-  text(c, tx('R4b', 'a'), CX, 1014, { size: 34, color: C.bone, align: 'center', tracking: 0.03, alpha: win(u, 1.0, 11.7, 0.5) });
+  label(c, tx('R4b', 'note'), W - 150, 980, { size: 15, color: rgba(C.bone, 0.38), align: 'right', alpha: ramp(u, 8.2, 9.2) });
+  text(c, tx('R4b', 'a'), CX, 1014, { size: 34, color: C.bone, align: 'center', tracking: 0.03, alpha: win(u, 0.8, 6.6, 0.5) });
+  text(c, tx('R4b', 'b'), CX, 1014, { size: 34, color: C.bone, align: 'center', tracking: 0.03, alpha: win(u, 6.9, 11.8, 0.5) });
+  label(c, tx('R4b', 'src'), CX, 1052, { size: 15, color: rgba(C.bone, 0.4), align: 'center', alpha: win(u, 1.4, 11.8, 0.5) });
+  // 末尾那条线收进暗里，接后台的灯
+  const out = ramp(u, 11.1, 12, EASE.sine);
+  if (out > 0) { c.fillStyle = rgba(C.night, out); c.fillRect(0, 0, W, H); }
 }
 
 // ---------- R4c 三请樊梨花 ----------
@@ -387,15 +398,12 @@ const F = {
   kick: { antic: { legFront: -0.25, chest: -0.06, dy: 10 }, strike: { legFront: 1.3, legBack: -0.02, chest: 0.14, armFrontU: 2.3, armBackU: -1.1, head: 0.06, dy: -18 }, hold: 0.5, rel: 0.8 },
   turn: { antic: { dy: -14, chest: -0.05 }, strike: h => ({ sx: -h.sx }), home: h => ({ sx: -h.sx }), sd: 0.22, hold: 0.25, rel: 0.5 },
 };
+// 画面只演前 36 秒（板鼓起 → 锣鼓 → 唱到第二回请），后面的录音压在尾声下面，不再驱动影人
 const fan = choreo(F_HOME, [
   { t: 4.5, ...F.whip }, { t: 8.8, ...F.liang, hold: 0.5 },
   { t: 13.75, ...F.whip }, { t: 16.15, ...F.liang },
   { t: 25.4, ...F.turn },                                   // 头一回请：背过身去
-  { t: 35.4, ...F.turn },                                   // 再请：转回来
-  { t: 38.2, ...F.kick }, { t: 41.5, ...F.whip }, { t: 46.4, ...F.liang }, { t: 50.5, ...F.kick },
-  { t: 53.2, antic: { chest: 0.06, legFront: -0.15 }, strike: h => ({ dx: h.dx - 110, legFront: 0.5, legBack: -0.35 }), home: h => ({ dx: h.dx - 110 }), sd: 0.3, hold: 0.25, rel: 0.6 },
-  { t: 54.5, ...F.whip, hold: 0.6, strike: { ...F.whip.strike, armFrontU: 1.75, chest: -0.12 } },
-  { t: 58.8, ...F.liang, hold: 99 },                         // 最后一下镲：定住，直到这一镜完
+  { t: 35.4, ...F.turn, home: h => ({ sx: -h.sx, armFrontU: 2.2, armFrontF: 0.3, handFront: -0.2, armBackU: -0.8 }) },   // 再请：转回来，鞭举起来定住，灯在这上面暗
 ]);
 // 薛丁山（面朝右，站在左边）。home 是武生的站姿；请是两手拱在胸前、身子往前俯
 const X_HOME = { armFrontU: 0.5, armFrontF: 0.62, handFront: 0.15, armBackU: -0.22, armBackF: -0.28, legFront: 0.1, legBack: -0.09, sx: -1 };
@@ -408,11 +416,8 @@ const XUE_IN = at(11.8);   // 锣鼓一紧，薛丁山上场落在这一拍
 const xue = choreo(X_HOME, [
   { t: 11.8, ...X.liang, pre: 0.05 }, { t: 15.1, ...X.point }, { t: 16.15, ...X.liang },
   { t: 18.4, ...X.qing },                                    // 一请
-  { t: 29.9, ...X.qing },                                    // 二请
-  { t: 44.7, ...X.qing, strike: { ...X.qing.strike, chest: -0.32, head: -0.22 }, hold: 1.3 },   // 三请，俯得更深
-  { t: 48.2, ...X.liang },
-  { t: 53.2, antic: { chest: 0.06, legFront: -0.15 }, strike: h => ({ dx: h.dx + 110, legFront: 0.5, legBack: -0.35 }), home: h => ({ dx: h.dx + 110 }), sd: 0.3, hold: 0.25, rel: 0.6 },
-  { t: 56.6, ...X.liang }, { t: 58.8, ...X.point, hold: 99 },
+  { t: 29.9, ...X.qing, strike: { ...X.qing.strike, chest: -0.32, head: -0.22 }, hold: 1.4 },   // 再请，俯得更深
+  { t: 35.4, ...X.qing, hold: 99 },                          // 她转回来的那一拍：他还拱着手，定住
 ]);
 // 朝向：把影人空间的每块皮绕根的竖线镜像（sx 从 1 过 0 到 -1 就是转身）
 const mirror = (M, x0, sx) => Object.fromEntries(Object.entries(M).map(([k, m]) => [k, mul([sx, 0, 0, 1, x0 * (1 - sx), 0], m)]));
@@ -420,10 +425,12 @@ const POSE_KEYS = ['chest', 'head', 'armFrontU', 'armFrontF', 'handFront', 'armB
 // 下摆（连着腿）挂在腰上：身子俯仰时下摆反着转回来大半，脚还踩在原地（不然一俯身脚就离了地）
 const jointsOf = p => ({ ...Object.fromEntries(POSE_KEYS.map(k => [k, p[k]])), skirt: -0.85 * p.chest });
 const F_X = 1240, X_X = 640, BASE_Y = 958, PS = 0.7;
+const PIC_END = 37;                                       // 画面在镜内第几秒暗尽（= plan.js 里 R4c 的时长）
 
 function drawR4c(c, ctx, u) {
   const f = flame(ctx.t), sh = shake(u), nd = nod(u);
-  const calm = ramp(u, SONG.len - 0.4, SONG.len + 1.2, EASE.sine), k = (0.92 + 0.08 * Math.abs(sh)) * (1 - 0.16 * calm);
+  // 画面在第二回转身之后定住，灯慢慢暗下去（布、影人一起暗），唱接着往下唱
+  const dark = ramp(u, PIC_END - 1.6, PIC_END, EASE.sine), k = (0.92 + 0.08 * Math.abs(sh) * (1 - dark)) * (1 - dark);
   const L = { x: LAMP.x + f.dx, y: LAMP.y + f.dy };
   cloth(c, L.x, L.y, k * f.k, [0, 0, W, H], { spread: 1.5 });
   // 旗：一层投影
@@ -466,56 +473,23 @@ function drawR4c(c, ctx, u) {
   for (const key of ['neck', 'handFront', 'handBack']) rod(c, project(R[key], m, L), FOOT[key], { alpha: appear });
 
   // 重拍上灯一跳；三下镲亮得更狠
-  const flash = SONG.crashes.reduce((s, t) => s + (u > t ? Math.exp(-(u - t) * 2.6) : 0), 0);
-  if (sh > 0 || flash > 0.01) lampGlow(c, L.x, L.y, 620, 0.2 * Math.max(0, sh) + 0.35 * flash, { tight: 0.3 });
+  if (sh > 0 && dark < 1) lampGlow(c, L.x, L.y, 620, 0.2 * Math.max(0, sh) * (1 - dark), { tight: 0.3 });
   // 戏名写在布的左上角（照片头 A3 的写法），下面一行等宽小字记唱段录音；薛丁山上场前退掉
   const tA = win(u, 0.9, XUE_IN - 1.6, 0.6);
   text(c, tx('R4c', 'a'), 96, 150, { size: 80, color: C.ink, tracking: 0.08, alpha: tA, p: ramp(u, 0.9, 2.2, EASE.linear) });
   label(c, tx('R4c', 'credit'), 104, 200, { size: 19, color: rgba(C.ink, 0.66), alpha: win(u, 1.8, XUE_IN - 1.6, 0.6) });
-  // 唱起来、动作收小的时候，底下一句说明
+  // 唱起来、动作收小的时候，一句说明写在戏名原来那一处（左上角）：底下有三根签穿过，压字看不清
   const s0 = SONG.sections.find(s => s[0] === 'sing'), tb = win(u, s0[1] + 1.6, s0[2] - 2.2, 0.6);
-  text(c, tx('R4c', 'b'), CX, 1004, { size: 36, color: C.ink, align: 'center', tracking: 0.04, alpha: tb });
-  label(c, tx('R4c', 'src'), CX, 1044, { size: 17, color: rgba(C.ink, 0.6), align: 'center', alpha: tb });
+  text(c, tx('R4c', 'b'), 96, 140, { size: 36, color: C.ink, tracking: 0.04, alpha: tb });
+  label(c, tx('R4c', 'src'), 100, 182, { size: 17, color: rgba(C.ink, 0.6), alpha: tb });
+  if (dark >= 1) { c.fillStyle = C.night; c.fillRect(0, 0, W, H); }
 }
 
-// ---------- R4d 谱 ----------
-// 左边是同一种影卷的一页，右边是一段代码，同样的行距。代码整段转九十度：每一行从上往下读，第一行在最右，和影卷一样自右向左排。
-// 一道暖光顺着影卷的一行往下走，同时代码里的光标走同一行——每演一次，这份谱重新生成一次。
-const P_D = page(11, 31), DS = 0.8, PD = { x: 390, y: 100 };
-const CODE = ['scene("三请樊梨花") {', '  lamp.on()', '  sing(唱段[3])', '  pose(签, 0.62)', '  cast(影, 布)', '}'];
-const CODE_SIZE = 38, LH = 58, RX = 1470;
-function drawR4d(c, ctx, u) {
-  const a = ramp(u, 0.1, 0.9, EASE.sine), f = flame(ctx.t);
-  c.fillStyle = C.night; c.fillRect(0, 0, W, H);
-  const p = ramp(u, 0.9, 6.4, EASE.linear) * CODE.length, li = Math.min(CODE.length - 1, Math.floor(p)), fr = p >= CODE.length ? 1 : p - li;
-  // 影卷
-  c.save(); c.globalAlpha = a; c.translate(PD.x, PD.y); c.scale(DS, DS);
-  const pt = [colX(P_D, li, fr * (P_D.rows - 1)), rowY(0) + fr * (P_D.rows - 1) * PITCH];
-  scrollPage(c, P_D, { seed: 9, light: [P_D.PW * 0.55, P_D.PH * 0.3], k: f.k });
-  sungGlow(c, pt[0], pt[1], ramp(u, 0.8, 1.2, EASE.sine) * (1 - ramp(u, 6.4, 6.8, EASE.sine)));
-  c.restore();
-  // 代码：整段转九十度
-  const top = PD.y + MARG * DS;
-  c.save(); c.globalAlpha = a; c.translate(RX - CODE_SIZE * 0.8, top); c.rotate(Math.PI / 2);
-  CODE.forEach((line, i) => {
-    text(c, line, 0, i * LH, { size: CODE_SIZE, font: 'mono', color: rgba(C.bone, 0.5) });
-    const lit = i < li ? 1 : i === li ? fr : 0;
-    if (lit > 0) text(c, line, 0, i * LH, { size: CODE_SIZE, font: 'mono', color: C.lampHot, alpha: 0.92, p: lit });
-  });
-  if (u > 0.9 && p < CODE.length) {   // 光标
-    const line = CODE[li], n = [...line].length, x = measure(c, [...line].slice(0, Math.floor(fr * n)).join(''), CODE_SIZE, 'mono');
-    c.globalCompositeOperation = 'lighter'; c.fillStyle = rgba(C.lamp, 0.45); c.fillRect(x, li * LH - CODE_SIZE * 0.82, CODE_SIZE * 0.6, CODE_SIZE * 1.02);
-  }
-  c.restore();
-  text(c, tx('R4d', 'a'), CX, 1004, { size: 36, color: C.bone, align: 'center', tracking: 0.04, alpha: win(u, 0.6, 6.8, 0.5) });
-}
-
-// 重排后每镜都短了（R4a 14→9、R4b 12→6、R4d 7→4；R4c 跟着录音走，镜内秒就是录音的秒），下面四个函数收到的秒数还是按设计时长写的，
-// 所以在入口把镜内秒还原成设计秒：动画快慢不变、只是被压缩，末帧仍是设计末帧，不会半路截断。
-const K = { R4a: 14 / 9, R4b: 12 / 6, R4c: 1, R4d: 7 / 4 };
+// R4a、R4b 的秒数按设计时长（14、12）写，入口把镜内秒还原成设计秒：动画快慢不变、只是被压缩，末帧仍是设计末帧。
+// R4c 跟着录音走，镜内秒就是录音选段里的秒，不缩放。
+const K = { R4a: 14 / 10, R4b: 12 / 8 };
 export function drawR4(c, tau, ctx) {
   if (tau < T.R4b) return drawR4a(c, ctx, (tau - T.R4a) * K.R4a);
-  if (tau < T.R4c) return drawR4b(c, ctx, (tau - T.R4b) * K.R4b);
-  if (tau < T.R4d) return drawR4c(c, ctx, (tau - T.R4c) * K.R4c);
-  return drawR4d(c, ctx, (tau - T.R4d) * K.R4d);
+  return drawR4b(c, ctx, (tau - T.R4b) * K.R4b);
 }
+export function drawX(c, tau, ctx) { return drawR4c(c, ctx, tau - TX.R4c); }

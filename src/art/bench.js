@@ -1,4 +1,4 @@
-// 光学导轨上的画具：底板、亮子的木框、油灯、光锥、光线、引线。P（光路）、B（两副结构）、后台几镜共用，
+// 光学导轨上的画具：底板、亮子的木框、油灯、光锥、光线、引线。P（光）、后台几镜共用，
 // 保证几处的灯、框、导轨长得一样。坐标约定见 src/engine/space.js：x 光轴，y 朝上，z 横过布面。
 import { lerp } from '../engine/time.js';
 import { C, W, H, CX, rgba, mixHex } from '../engine/tokens.js';

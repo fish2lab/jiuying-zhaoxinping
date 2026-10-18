@@ -59,7 +59,8 @@ window.__film = {
     times.forEach((tt, k) => { const r = renderAt(film, fc, tt, 0.5), x = (k % cols) * cell, y = Math.floor(k / cols) * (ch + pad); g.drawImage(F, x, y, cell, ch); g.fillStyle = '#ccc'; g.fillText(`${tt.toFixed(2)}s ${r.shot}`, x + 4, y + ch + 15); });
     return S.toDataURL('image/jpeg', 0.88);
   },
-  pixels(tt, scale = 0.25) { const F = document.createElement('canvas'); F.width = W * scale; F.height = H * scale; const fc = F.getContext('2d', { willReadFrequently: true }); renderAt(film, fc, tt, scale); return Array.from(fc.getImageData(0, 0, F.width, F.height).data); },
+  // RGBA 字节，base64（几十万个数走 JSON 太慢，tools/check.mjs 用 Buffer 解开）
+  pixels(tt, scale = 0.25) { const F = document.createElement('canvas'); F.width = W * scale; F.height = H * scale; const fc = F.getContext('2d', { willReadFrequently: true }); renderAt(film, fc, tt, scale); const d = fc.getImageData(0, 0, F.width, F.height).data; let s = ''; for (let k = 0; k < d.length; k += 32768) s += String.fromCharCode.apply(null, d.subarray(k, k + 32768)); return btoa(s); },
   mixdown: (from, dur) => mixdown(CUES, from, dur),
   songs: [],   // 读到了的录音（空 = 用合成锣鼓顶上）
 };

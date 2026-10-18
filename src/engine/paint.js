@@ -1,6 +1,6 @@
 // 画具：几何、路径、字。不含任何镜头逻辑。
 import { TAU, clamp, lerp, hash } from './time.js';
-import { FONT } from './tokens.js';
+import { FONT, W, H } from './tokens.js';
 
 // ---------- 几何 ----------
 export const circle = (cx, cy, r, n = 72) => Array.from({ length: n }, (_, i) => [cx + r * Math.cos((i / n) * TAU), cy + r * Math.sin((i / n) * TAU)]);
@@ -69,20 +69,32 @@ export function reset(c) {
   c.filter = 'none'; c.shadowBlur = 0; c.setLineDash([]); c.lineCap = 'butt'; c.lineJoin = 'miter';
 }
 
+// 转场用：把另一镜的一帧（fn 在 g 上按逻辑坐标画）先画进 ctx.scratch，再按 alpha 叠到 c 的 rect 上。
+// 画面仍只由 t 决定：scratch 每次先清空。fn 里不能再调 overlay（只有一张 scratch），也别碰 A1 的液晶屏（它也借 scratch）。
+export function overlay(c, ctx, fn, o = {}) {
+  const { alpha = 1, rect = [0, 0, W, H] } = o;
+  if (alpha <= 0) return;
+  const L = ctx.scratch, g = L.c;
+  reset(g); g.clearRect(0, 0, L.cv.width, L.cv.height); g.setTransform(ctx.scale, 0, 0, ctx.scale, 0, 0);
+  g.save(); fn(g); g.restore(); reset(g);
+  c.save(); c.globalAlpha *= alpha; c.drawImage(L.cv, rect[0], rect[1], rect[2], rect[3]); c.restore();
+}
+
 // ---------- 字 ----------
 // text：tracking 是字距（em 的比例）；p 是逐字显现的比例 0..1（按字数，最后一个字淡入）
 export function text(c, str, x, y, o = {}) {
   const { size = 40, font = 'kai', color = '#000', align = 'left', base = 'alphabetic', alpha = 1, tracking = 0, p = 1, weight = '' } = o;
   if (alpha <= 0 || p <= 0) return 0;
+  const g0 = c.globalAlpha;                        // 外面已经压低的透明度（整层淡入淡出），逐字显现要乘在它上面
   c.save();
-  c.font = `${weight} ${size}px ${FONT[font] || font}`.trim(); c.fillStyle = color; c.textBaseline = base; c.globalAlpha *= alpha;
+  c.font = `${weight} ${size}px ${FONT[font] || font}`.trim(); c.fillStyle = color; c.textBaseline = base; c.globalAlpha = g0 * alpha;
   const chars = [...str], ws = chars.map(ch => c.measureText(ch).width), gap = tracking * size;
   const total = ws.reduce((a, b) => a + b, 0) + gap * Math.max(0, chars.length - 1);
   let cx = align === 'center' ? x - total / 2 : align === 'right' ? x - total : x;
   const shown = p * chars.length;
   chars.forEach((ch, i) => {
     const a = clamp(shown - i);
-    if (a > 0) { c.globalAlpha = alpha * a; c.fillText(ch, cx, y); }
+    if (a > 0) { c.globalAlpha = g0 * alpha * a; c.fillText(ch, cx, y); }
     cx += ws[i] + gap;
   });
   c.restore();

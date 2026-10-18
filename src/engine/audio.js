@@ -119,7 +119,7 @@ export const INSTR = {
     };
     const ph = PHRASES[p.phrase] || PHRASES.hands, g0 = p.g || 1;
     const total = ph.at(-1)[1] + ph.at(-1)[2];
-    const g = gainNode(ac, 0, out);
+    const g = gainNode(ac, 1, out);                // 原来这里是 0、后面又没人把它推起来，人声一直是哑的
     // 三个共振峰：a / e / i / o / u 的开口度不同，用中心频率和带宽区分
     const FORMANTS = { a: [[800, 90], [1200, 110], [2600, 170]], e: [[500, 80], [1800, 120], [2500, 180]], i: [[300, 70], [2200, 130], [3000, 200]], o: [[500, 80], [900, 100], [2400, 170]], u: [[350, 70], [700, 90], [2300, 160]] };
     const vib = ac.createOscillator(), vg = ac.createGain(); vib.frequency.value = 5.4;
@@ -148,18 +148,26 @@ export const INSTR = {
 };
 // 录音：R4c 的唱段。p.file 是 $YING_REFS 下的相对路径，p.dur 是选段长，p.off 是从选段第几秒开始放（播放器中途开播时），
 // p.beats 是节拍表里的重拍 [秒, 强弱]——录音没读到时，按这些点敲合成的堂鼓和大锣。录音直接进限幅器，不过混响（录音里自带场子的声音）。
+// p.env 是音量包络 [[选段里的秒, 倍数], ...]：唱段画面收掉以后录音还接着放，压在尾声下面慢慢弱下去。
+// 包络按选段里的秒写，中途开播（off > 0）时从当时的音量接上，所以播放器和出片听到的一样。
 const SONGS = new Map();
+const envAt = (E, x) => { if (x <= E[0][0]) return E[0][1]; for (let i = 1; i < E.length; i++) if (x < E[i][0]) { const [a, u] = E[i - 1], [b, v] = E[i]; return u + (v - u) * (x - a) / (b - a); } return E.at(-1)[1]; };
+function songGain(ac, out, t, off, p) {
+  const g0 = p.g || 1, E = p.env, g = gainNode(ac, g0 * (E ? envAt(E, off) : 1), out);
+  if (E) { g.gain.setValueAtTime(g0 * envAt(E, off), t); for (const [x, v] of E) if (x > off) g.gain.linearRampToValueAtTime(g0 * v, t + x - off); }
+  return g;
+}
 INSTR.song = function song(ac, out, t, p) {
-  const off = p.off || 0, len = (p.dur || 0), buf = SONGS.get(p.file);
+  const off = p.off || 0, len = (p.dur || 0), buf = SONGS.get(p.file), g = songGain(ac, out, t, off, p);
   if (buf) {
-    const s = ac.createBufferSource(), g = gainNode(ac, p.g || 1, out); s.buffer = buf; s.connect(g);
+    const s = ac.createBufferSource(); s.buffer = buf; s.connect(g);
     s.start(t, off, Math.max(0, Math.min(len, buf.duration - off))); return len;
   }
   for (const [bt, k] of p.beats || []) {
     if (bt < off || bt >= off + len) continue;
     const at = t + bt - off;
-    INSTR.drum(ac, out, at, { n: k >= 1 ? 36 : 43, g: 0.45 + 0.35 * Math.min(1, k) });
-    if (k >= 1.2) INSTR.gong(ac, out, at, { g: 0.55 });
+    INSTR.drum(ac, g, at, { n: k >= 1 ? 36 : 43, g: 0.45 + 0.35 * Math.min(1, k) });
+    if (k >= 1.2) INSTR.gong(ac, g, at, { g: 0.55 });
   }
   return len;
 };
