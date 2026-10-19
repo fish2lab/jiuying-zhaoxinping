@@ -1,8 +1,8 @@
-// 三 · 签（R3a、R3b）与七 · 手（后台 R3d，段 H）
-// 十一块皮、三根签，够不到的地方交给重力；幕后两个人，一口两手。
+// 三 · 签（R3a）与七 · 手（后台 R3d，段 H）
+// 十一块皮、三根签；幕后两个人，一口两手。
 //   R3a 十一比三：R2a 绷架上做好的影人落到亮子上（那边推镜对齐了站位），原地沿关节散成一地零件，每块编号；
-//       十个线结依次亮起；三根签插上来，重新合拢。
-//   R3b 撤签：前手那根签抽走，整条胳膊按阻尼摆垂下来；腿一直没有签，跟着身子荡。末尾影人和签淡出，只留亮着的布给 R5a。
+//       十个线结依次亮起；三根签插上来，重新合拢。末尾影人和签淡出，只留亮着的布给 R5a。
+//   原来的 R3b 撤签（签抽走、胳膊按阻尼摆垂下来）第五轮为压片长删掉，在 git 历史里。
 //   R3d 一口两手（段 H，接在影卷之后）：翻到幕后，逆光里两位艺人各攥一把签，指头一动，布上的影人是个活人。
 //       末尾镜头转正、推进灯照透的那一片亮里，亮满了就是幕前 R4c 的第一帧。
 // 原来的 R3e「几个数字摆一个姿势」讲的是今天的数字人，2026-10-19 撤掉。
@@ -12,7 +12,7 @@ import { C, W, H, CX, FONT, rgba } from '../engine/tokens.js';
 import { text, label, apply, mul, overlay } from '../engine/paint.js';
 import { cloth, flame, optics, lampGlow } from '../engine/light.js';
 import { PARTS, solve, drawPuppet, rodAnchors } from '../puppet/wusheng.js';
-import { stage, rod, POSE_STAND, STAND, ROD_FOOT, LAMP, dropArm } from '../art/stage.js';
+import { stage, rod, POSE_STAND, STAND, ROD_FOOT, LAMP } from '../art/stage.js';
 import { backstage, performer, rod3 } from '../art/backstage.js';
 import { mixCam } from '../engine/space.js';
 import { caption } from '../art/bench.js';
@@ -46,7 +46,7 @@ const TAG = {
 const GAP = 58;
 function explode(e, t = 0) {
   const root = { x: STAND.x - 40 * e, y: lerp(STAND.y, 905, e), s: lerp(STAND.s, 0.66, e) };
-  const M0 = solve({ ...root, a: { ...POSE_STAND, chest: 0.012 * Math.sin(t * 0.9) } }), M = {}, off = {};   // 呼吸同 stage()，接 R3b 不跳
+  const M0 = solve({ ...root, a: { ...POSE_STAND, chest: 0.012 * Math.sin(t * 0.9) } }), M = {}, off = {};   // 呼吸同 stage()
   const offOf = k => off[k] || (off[k] = (() => { const p = PARTS[k].parent, o = p ? offOf(p) : [0, 0], d = XDIR[k], l = Math.hypot(d[0], d[1]) || 1; return [o[0] + GAP * e * d[0] / l, o[1] + GAP * e * d[1] / l]; })());
   for (const k of PORDER) { const o = offOf(k), m = M0[k].slice(); m[4] += o[0]; m[5] += o[1]; M[k] = m; }
   return M;
@@ -58,6 +58,7 @@ function lit(c, ctx, o) {
   const f = flame(ctx.t), L = { x: LAMP.x + f.dx, y: LAMP.y + f.dy };
   cloth(c, L.x, L.y, k * f.k, o.rect || [0, 0, W, H], { spread: 1.15 });
   const { m, w } = optics(1, d, LAMP.s);
+  if (alpha <= 0) return { L, m, w };                           // 和 stage() 一样：影人淡尽了只剩布
   const g = ctx.P.begin(ctx.scale);
   drawPuppet(g, M, { t: ctx.t, ribbon, color: 1, alpha });
   ctx.P.project(c, { lx: L.x, ly: L.y, m, w, scale: ctx.scale, alpha: clamp(k * 1.2) });
@@ -69,8 +70,8 @@ const CAP_X = 150, CAP_Y = 1014;
 function drawR3a(c, ctx, u) {
   // 0.8s 起沿关节拉开；6.2s 起合拢，三根签同时从下面插上来
   const e = ramp(u, 0.8, 2.6, EASE.draw) * (1 - ramp(u, 6.2, 8.0, EASE.draw));
-  const M = explode(e, ctx.t);
-  lit(c, ctx, { M });
+  const M = explode(e, ctx.t), out = 1 - ramp(u, 9.0, 9.95, EASE.sine);   // 末尾影人和签淡出，布留给 R5a 的影箱
+  lit(c, ctx, { M, alpha: out });
 
   // 编号：每块皮一个等宽小号码，一条细引线连到皮上
   const tagOut = 1 - ramp(u, 5.9, 6.5, EASE.sine);
@@ -102,7 +103,7 @@ function drawR3a(c, ctx, u) {
   ['neck', 'handFront', 'handBack'].forEach((key, j) => {
     const r0 = ramp(u, 6.3 + j * 0.15, 8.0 + j * 0.15, EASE.settle); if (r0 <= 0) return;
     const top = A[key], ft = ROD_FOOT[key], dx = ft[0] - top[0], dy = ft[1] - top[1], l = Math.hypot(dx, dy), s = (1 - r0) * 900;
-    rod(c, [top[0] + dx / l * s, top[1] + dy / l * s], [ft[0] + dx / l * s, ft[1] + dy / l * s]);
+    rod(c, [top[0] + dx / l * s, top[1] + dy / l * s], [ft[0] + dx / l * s, ft[1] + dy / l * s], { alpha: out });
   });
 
   // 字幕一句，分三截长出来：11 块皮 → 10 个关节 → 3 根签
@@ -113,32 +114,6 @@ function drawR3a(c, ctx, u) {
 }
 // R2a 末尾推镜对齐的那一帧：影人还没散开，签还没插上
 export const r3aStart = (c, ctx) => drawR3a(c, ctx, 0);
-
-// ---------- R3b 撤签 ----------
-// 先把前手抬平（签跟着），然后那根签顺着自己的方向抽下去、出画；胳膊没了控制，按阻尼摆垂下来来回荡。
-const ARM_UP = { armFrontU: 1.45, armFrontF: 0.25, handFront: 0.1 };
-function drawR3b(c, ctx, u) {
-  const t0 = 1.9, tr = Math.max(0, u - t0), on = u > t0;
-  const lift = ramp(u, 0.2, 1.5, EASE.draw);
-  const sway = tr => Math.exp(-0.28 * tr) * Math.sin(2 * Math.PI * 0.55 * tr);
-  const bx = on ? 34 * sway(tr) : 0;
-  const up = k => lerp(POSE_STAND[k], ARM_UP[k], lift);
-  const pose = on ? {
-    ...POSE_STAND,
-    armFrontU: dropArm(ARM_UP.armFrontU, tr, 0.62, 0.09), armFrontF: dropArm(ARM_UP.armFrontF, tr - 0.1, 0.7, 0.09),
-    handFront: dropArm(ARM_UP.handFront, tr - 0.16, 0.8, 0.09),
-    legFront: POSE_STAND.legFront + 0.45 * sway(tr - 0.22), legBack: POSE_STAND.legBack - 0.38 * sway(tr - 0.36),
-  } : { ...POSE_STAND, armFrontU: up('armFrontU'), armFrontF: up('armFrontF'), handFront: up('handFront') };
-  const out = 1 - ramp(u, 7.0, 7.95, EASE.sine);                    // 末尾影人和签淡出，布留给 R5a 的影箱
-  stage(c, ctx, { pose, alpha: out, root: { x: STAND.x + bx, y: STAND.y, s: STAND.s }, rods: on ? { neck: out, handBack: out } : { neck: 1, handFront: 1, handBack: 1 } });
-  if (on) {
-    // 抽走的那根签：从松手那一刻的着力点，顺着签身往下滑出画面
-    const top = rodAnchors(solve({ x: STAND.x, y: STAND.y, s: STAND.s, a: { ...POSE_STAND, ...ARM_UP } })).handFront, ft = ROD_FOOT.handFront;
-    const dx = ft[0] - top[0], dy = ft[1] - top[1], l = Math.hypot(dx, dy), sl = 1400 * ramp(tr, 0, 0.9, EASE.lift);
-    if (sl < 1390) rod(c, [top[0] + dx / l * sl, top[1] + dy / l * sl], [ft[0] + dx / l * sl, ft[1] + dy / l * sl]);
-  }
-  text(c, tx('R3b', 'a'), CAP_X, CAP_Y, { size: 36, color: C.ink, tracking: 0.04, alpha: win(u, 0.8, 7.9, 0.4) });
-}
 
 // ---------- R3d 一口两手 ----------
 // 翻到幕后：吊灯在上，布上两个影人一左一右、面对面地演；布后两位艺人（上线、下线），
@@ -189,11 +164,8 @@ function drawR3d(c, ctx, u) {
 }
 const R3D_PUSH = { yaw: Math.PI + Math.PI / 2, pitch: 0, z: 7, at: [0, 770, 0], sx: LAMP.x, sy: LAMP.y };
 
-// 下面三个函数里的秒数按设计时长（R3a 10、R3b 8、R3d 10 + 推镜 2）写，入口把镜内秒还原成设计秒：
+// 下面两个函数里的秒数按设计时长（R3a 10、R3d 10 + 推镜 2）写，入口把镜内秒还原成设计秒：
 // 动画快慢不变、只是被压缩，末帧仍是设计末帧，不会半路截断。只缩放动画用的时间，ctx.t（全片时间，灯焰、呼吸）不动。
-const K = { R3a: 10 / 8, R3b: 8 / 7, R3d: 1 };
-export function drawR3(c, tau, ctx) {
-  if (tau < T.R3b) return drawR3a(c, ctx, (tau - T.R3a) * K.R3a);
-  return drawR3b(c, ctx, (tau - T.R3b) * K.R3b);
-}
+const K = { R3a: 10 / 8, R3d: 1 };
+export function drawR3(c, tau, ctx) { return drawR3a(c, ctx, (tau - T.R3a) * K.R3a); }
 export function drawH(c, tau, ctx) { return drawR3d(c, ctx, (tau - TH.R3d) * K.R3d); }

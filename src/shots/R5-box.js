@@ -1,6 +1,6 @@
 // 四 · 箱（R5a、R5b）：头和身子分开放，换着搭。
 //
-// R5a 影箱：R3b 留下一块亮着的空布，布前摆进一只轴测（正交）的木箱（src/engine/space.js 的 view），箱盖真铰链、会掀开。
+// R5a 影箱：R3a 留下一块亮着的空布，布前摆进一只轴测（正交）的木箱（src/engine/space.js 的 view），箱盖真铰链、会掀开。
 //          箱内两格：左格平叠三副没装头的影身，右格平摆十二个头茬。箱外一张桌子，桌上躺着一副没头的身子。
 //          一只手从右格捏起武生那颗盔，放到桌上那副身子的脖子上。手在箱子的同一个空间里，会随透视走。
 // R5b 四类角：生、旦、净、丑依次走上同一块布，站定亮相，名字挂在各自身侧。末尾旦净丑退下，生走到布当中，
@@ -188,7 +188,7 @@ function drawR5a(c, ctx, u) {
   const V = view(CAM_A), f = flame(ctx.t), r = toReal(R5A, u / K.R5a);
   // 箱子在布前淡入，末尾 0.8 秒再淡出，把空布交给 R5b 的四类角
   const loom = ramp(u, 0.1, 1.3, EASE.sine) * (1 - ramp(u, 10.0, 10.95, EASE.sine)), settle = ramp(u, 0, 1.6, EASE.sine), toB = ramp(u, 9.6, 11, EASE.sine);
-  // 布接着 R3b 那块亮着的空布（stage() 的亮度和铺开），换成箱子这一镜的光，末尾再换成 R5b 的
+  // 布接着 R3a 那块亮着的空布（stage() 的亮度和铺开），换成箱子这一镜的光，末尾再换成 R5b 的
   cloth(c, LAMP.x + f.dx, LAMP.y + f.dy, lerp(lerp(1, 0.9, settle), 0.86, toB) * f.k, [0, 0, W, H], { spread: lerp(lerp(1.15, 1.35, settle), 1.5, toB) });
   lamp(c, V, ctx.t, loom, loom, LAMP3);
   drawBox(c, V, loom, f);
