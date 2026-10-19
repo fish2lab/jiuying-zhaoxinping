@@ -22,8 +22,8 @@ function palette(dusk) {
     line: m(mixHex(C.ink, C.bone, 0.3), mixHex(C.bone, C.night, 0.62)),
     lineSoft: rgba(m(mixHex(C.ink, C.bone, 0.3), mixHex(C.bone, C.night, 0.62)), 0.5),
     lineFaint: rgba(m(mixHex(C.ink, C.bone, 0.3), mixHex(C.bone, C.night, 0.62)), 0.22),
-    water: m(mixHex(C.bone, C.screen, 0.09), mixHex(C.night, C.screen, 0.7)),
-    road: m(mixHex(C.bone, C.ink, 0.07), mixHex(C.night2, C.night, 0.3)),
+    water: m(mixHex(C.bone, C.screen, 0.2), mixHex(C.night, C.screen, 0.7)),                // 冻住的河面，比雪地暗一档、偏冷
+    road: m(mixHex(C.bone, C.ink, 0.05), mixHex(C.night2, C.night, 0.3)),
     yard: m(mixHex(C.bone, C.hide, 0.16), mixHex(C.night2, C.hideThick, 0.12)),
     figure: m(mixHex(C.ink, C.bone, 0.15), C.ink),
     hole: m(mixHex(C.bone, C.ink, 0.42), mixHex(C.night, C.ink, 0.5)),       // 门洞、门、檐下的暗处
@@ -143,7 +143,7 @@ const lerp3 = (a, b, u) => [lerp(a[0], b[0], u), lerp(a[1], b[1], u), lerp(a[2],
 function yardWall(c, V, w, pal) {
   const [a, b] = w.box;
   c.lineWidth = LW(V, 0.85);
-  box(c, V, a, b, pal, w.fence ? pal.wood : pal.face);
+  box(c, V, a, b, pal, pal.face);
   if (w.fence && V.z > 0.4) {
     const n = w.along === 'x' ? [0, 0, V.F[2] > 0 ? 1 : -1] : [V.F[0] > 0 ? 1 : -1, 0, 0];
     if (!visible(V, n)) return;
@@ -291,39 +291,40 @@ function stack(c, V, k, pal) {
   if (V.z > 0.2) { c.beginPath(); for (let i = 1; i < 4; i++) { const y = b[1] - h * 0.2 * i; c.moveTo(b[0] - r * 0.9, y + ry * 0.5); c.quadraticCurveTo(b[0], y + ry, b[0] + r * 0.9, y + ry * 0.5); } c.strokeStyle = pal.lineSoft; c.stroke(); c.strokeStyle = pal.line; }
 }
 
-// ---------- 人：1.7 米，穿着棉袄。走路、站着、坐在自己带的小马扎上 ----------
-// p: { x, z, seat 0→1, walk 步态相位, op, kid, fd: 朝向（xz 单位向量）}。坐下时膝盖朝着 fd 伸出去。
+// ---------- 人：1.7 米，穿着棉袄、戴棉帽。走路、站着、坐在自己带的小马扎上 ----------
+// p: { x, z, seat 0→1, walk 步态相位, op, kid, fd: 朝向（xz 单位向量）}。坐下时膝盖朝着 fd 伸出去，背对镜头只看见肩背和帽子。
 function figure(c, V, p, pal) {
   if (p.op <= 0.01) return;
   const k = p.kid ? 0.68 : 1, s = clamp(p.seat), st = 1 - s, fd = p.fd || [0, -1];
-  const P = (f, y, side = 0) => V.P([p.x + fd[0] * f * M * k - fd[1] * side * M * k, y * M * k, p.z + fd[1] * f * M * k + fd[0] * side * M * k]);
+  const P = (f, y, side = 0) => V.P([p.x + (fd[0] * f - fd[1] * side) * M * k, y * M * k, p.z + (fd[1] * f + fd[0] * side) * M * k]);
   const px = M * k * V.z, sw = Math.sin(p.walk) * st;
   c.save(); c.globalAlpha *= p.op; c.fillStyle = pal.figure; c.strokeStyle = pal.figure; c.lineCap = 'round'; c.lineJoin = 'round';
-  // 马扎：两条交叉的腿、一道坐面
-  if (s > 0.3) {
-    c.lineWidth = Math.max(0.6, 0.035 * px);
-    const L = [[[-0.12, 0, -0.17], [0.12, 0.32, -0.17]], [[0.12, 0, -0.17], [-0.12, 0.32, -0.17]], [[-0.12, 0, 0.17], [0.12, 0.32, 0.17]], [[0.12, 0, 0.17], [-0.12, 0.32, 0.17]], [[-0.12, 0.32, -0.19], [-0.12, 0.32, 0.19]], [[0.12, 0.32, -0.19], [0.12, 0.32, 0.19]]];
-    c.globalAlpha = c.globalAlpha * clamp((s - 0.3) * 3);
-    c.beginPath(); for (const [a, b] of L) { const q = P(a[0], a[1], a[2]), r = P(b[0], b[1], b[2]); c.moveTo(q[0], q[1]); c.lineTo(r[0], r[1]); } c.stroke();
-    c.globalAlpha = c.globalAlpha / Math.max(0.01, clamp((s - 0.3) * 3));
+  // 马扎：坐下以后只露出棉袄下摆底下两条短腿
+  if (s > 0.5) {
+    c.lineWidth = Math.max(0.5, 0.03 * px); c.beginPath();
+    for (const sd of [-0.13, 0.13]) { const q = P(-0.08, 0, sd), r = P(0.06, 0.3, sd); c.moveTo(q[0], q[1]); c.lineTo(r[0], r[1]); }
+    c.stroke();
   }
-  const hipY = lerp(0.86, 0.42, s), shoY = lerp(1.42, 1.0, s), headY = lerp(1.58, 1.16, s);
-  // 腿：站着两条直腿走路；坐下大腿朝前平伸、小腿垂下
-  c.lineWidth = 0.15 * px;
-  for (const side of [-0.09, 0.09]) {
+  const hipY = lerp(0.86, 0.36, s), shoY = lerp(1.40, 0.96, s), headY = lerp(1.56, 1.12, s), bob = st * Math.abs(Math.sin(p.walk)) * 0.02;
+  // 腿：站着两条直腿走路；坐下膝盖朝前、小腿垂下，大半让身子挡着
+  c.lineWidth = lerp(0.13, 0.11, s) * px;
+  for (const side of [-0.08, 0.08]) {
     const sg = side > 0 ? 1 : -1;
-    const hip = P(0, hipY, side), knee = P(lerp(0.0 + 0.16 * sw * sg, 0.42, s), lerp(0.46, 0.46, s), side), foot = P(lerp(0.32 * sw * sg, 0.46, s), 0.04, side);
+    const hip = P(0, hipY, side), knee = P(lerp(0.1 * sw * sg, 0.3, s), lerp(0.46, 0.42, s), side), foot = P(lerp(0.22 * sw * sg, 0.34, s), 0.04, side);
     c.beginPath(); c.moveTo(hip[0], hip[1]); c.lineTo(knee[0], knee[1]); c.lineTo(foot[0], foot[1]); c.stroke();
   }
-  // 身子：棉袄上窄下宽，下摆到胯
-  const hemY = lerp(0.74, 0.44, s), bob = st * Math.abs(Math.sin(p.walk)) * 0.025;
-  const sh = [P(0, shoY + bob, -0.22), P(0, shoY + bob, 0.22)], hm = [P(0, hemY + bob, 0.25), P(0, hemY + bob, -0.25)];
-  c.beginPath(); c.moveTo(...sh[0]); c.lineTo(...sh[1]); c.lineTo(...hm[0]); c.lineTo(...hm[1]); c.closePath(); c.fill();
-  c.lineWidth = 0.18 * px; c.beginPath(); c.moveTo(...sh[0]); c.lineTo(...sh[1]); c.stroke();
-  // 头和棉帽
-  const hd = P(0, headY + bob, 0), hr = 0.13 * px;
+  // 身子：棉袄，溜肩，下摆略宽
+  const hemY = lerp(0.72, 0.3, s) + bob, sy = shoY + bob;
+  const L0 = P(0, hemY, -0.25), L1 = P(0, sy - 0.08, -0.23), L2 = P(0, sy, -0.15), R2 = P(0, sy, 0.15), R1 = P(0, sy - 0.08, 0.23), R0 = P(0, hemY, 0.25);
+  c.beginPath(); c.moveTo(...L0); c.lineTo(...L1); c.quadraticCurveTo(...P(0, sy, -0.22), ...L2); c.lineTo(...R2); c.quadraticCurveTo(...P(0, sy, 0.22), ...R1); c.lineTo(...R0); c.closePath(); c.fill();
+  // 棉袄前后也有厚度：再立一片前后向的，侧身对着镜头时不会缩成一根棍
+  c.beginPath(); c.moveTo(...P(-0.15, hemY, 0)); c.lineTo(...P(-0.13, sy - 0.04, 0)); c.lineTo(...P(0.13, sy - 0.04, 0)); c.lineTo(...P(0.17, hemY, 0)); c.closePath(); c.fill();
+  // 头和棉帽：帽顶圆、两边耳扇垂下来
+  const hd = P(0, headY + bob, 0), hr = 0.12 * px;
   c.beginPath(); c.arc(hd[0], hd[1], hr, 0, TAU); c.fill();
-  c.beginPath(); c.ellipse(hd[0], hd[1] - hr * 0.35, hr * 1.18, hr * 0.85, 0, Math.PI, TAU); c.fill();
+  c.beginPath(); c.ellipse(hd[0], hd[1] - hr * 0.25, hr * 1.2, hr * 1.05, 0, Math.PI * 1.02, Math.PI * 1.98); c.lineTo(hd[0] + hr * 1.15, hd[1] + hr * 0.55); c.lineTo(hd[0] - hr * 1.15, hd[1] + hr * 0.55); c.closePath(); c.fill();
+  // 脖子：头和肩连上
+  c.fillRect(hd[0] - hr * 0.55, hd[1], hr * 1.1, Math.max(1, (L2[1] - hd[1]) + 1));
   c.restore();
 }
 
@@ -362,8 +363,10 @@ function people(tau) {
     const t0 = p.end - p.walk, op = ramp(tau, t0, t0 + 0.4, EASE.sine);
     if (op <= 0) continue;
     const a = ramp(tau, t0, p.end, EASE.draw), q = along(p.path, p.len, a), seat = p.seat ? ramp(tau, p.end, p.end + 0.8, EASE.sine) : 0;
-    const toStage = [BOOTH.x - q.x, BOOTH.z - q.z], l = Math.hypot(...toStage), fs = [toStage[0] / l, toStage[1] / l];
-    const fd = a < 1 ? q.d : fs;
+    // 到了以后转身：坐马扎的成排朝北对着布，站着的朝戏台；按角度转，不跳
+    const sit = ramp(tau, p.end, p.end + 0.8, EASE.sine), aim = p.seat ? -Math.PI / 2 : Math.atan2(BOOTH.z - q.z, BOOTH.x - q.x);
+    const a0 = Math.atan2(q.d[1], q.d[0]), da = ((aim - a0 + 3 * Math.PI) % TAU) - Math.PI, an = a0 + da * sit;
+    const fd = [Math.cos(an), Math.sin(an)];
     out.push({ x: q.x, z: q.z, op, seat, walk: (a * p.len / M) * 4.6 + p.ph, kid: p.kid, fd });
   }
   for (const w of WORKERS) {
@@ -395,6 +398,10 @@ export function drawTown(c, ctx, cam, o = {}) {
   c.lineWidth = LW(V, 1.1);
   for (const r of Wd.rivers) {
     ground(c, V, r.poly, pal.water, pal.line);
+    // 河岸：外面再描一道淡线，像图上的双线河
+    c.save(); c.strokeStyle = pal.lineSoft; c.lineWidth = 1; c.beginPath();
+    for (const sd of [-1, 1]) r.pts.forEach((q, i) => { const a = r.pts[Math.min(r.pts.length - 1, i + 1)], b = r.pts[Math.max(0, i - 1)], l = Math.hypot(a[0] - b[0], a[1] - b[1]), o = sd * (r.w * 0.5 + S(9)); const p = V.P([q[0] - (a[1] - b[1]) / l * o, 0, q[1] + (a[0] - b[0]) / l * o]); i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]); });
+    c.stroke(); c.restore();
     // 冰面上几道裂纹似的短线
     c.save(); c.strokeStyle = pal.lineSoft; c.lineWidth = 1; c.beginPath();
     r.pts.forEach((q, i) => { if (!i) return; const p0 = r.pts[i - 1]; for (let k = 1; k < 9; k++) { const u = k / 9, x = lerp(p0[0], q[0], u), z = lerp(p0[1], q[1], u), of = (hash(i * 11 + k, 51) - 0.5) * r.w * 0.55, l = r.w * 0.22; const a = V.P([x - l, 0, z + of]), b = V.P([x + l, 0, z + of]); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); } });

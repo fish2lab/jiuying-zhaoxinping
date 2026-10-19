@@ -57,12 +57,12 @@ export const STAGE_Z = BOOTH.z / M;
 // ---------- 观众：从四面街巷走进空场，在台前坐上自己带的小马扎 ----------
 // 座位：台口往南 3 米起六排，排距 0.9 米、座距 0.62 米，越往后越宽；两边、后头站着几个孩子。
 // 每人一条路：街上的起点 → 街口 → （北街来的绕到台子侧面）→ 座位。end 是坐下的段内秒，walk 是走路的秒数。
-// R1d 12–23.5 秒：天黑、灯亮（14.4–15.8）之后人陆续进场，23 秒前全坐定；尾声 Z1 把这段倒着放。
+// R1d 12–23.5 秒：天黑、灯亮（14.4–15.8）之后人陆续进场，21.6 秒前全坐定；尾声 Z1 把这段倒着放。
 export const PEOPLE = (() => {
   const R = rng(77), out = [], seats = [];
   for (let r = 0; r < 6; r++) {
     const n = 9 + r, z = STAGE_Z + 3.0 + r * 0.9;
-    for (let k = 0; k < n; k++) seats.push({ x: (k - (n - 1) / 2) * 0.62 + (r % 2 ? 0.16 : 0) + 0.08 * (R() - 0.5), z: z + 0.1 * (R() - 0.5), seat: 1, kid: R() < 0.12 });
+    for (let k = 0; k < n; k++) { if (R() < 0.06) continue; seats.push({ x: (k - (n - 1) / 2) * 0.64 + (r % 2 ? 0.2 : 0) + 0.24 * (R() - 0.5), z: z + 0.26 * (R() - 0.5), seat: 1, kid: R() < 0.14 }); }
   }
   for (const [x, z] of [[-4.2, STAGE_Z + 8.9], [-3.3, STAGE_Z + 9.2], [2.6, STAGE_Z + 9.0], [3.8, STAGE_Z + 8.8], [-5.6, STAGE_Z + 4.5], [5.5, STAGE_Z + 5.2], [4.7, STAGE_Z + 3.4]])
     seats.push({ x, z, seat: 0, kid: R() < 0.5 });
@@ -77,7 +77,8 @@ export const PEOPLE = (() => {
     else { const sg = side === 'E' ? 1 : -1; path = [[sg * (SQ + out0), lat], [sg * (SQ - 2), lat2 * 0.6 + 1]]; }
     path.push([s.x, s.z]);
     const len = path.reduce((a, p, k) => (k ? a + Math.hypot(p[0] - path[k - 1][0], p[1] - path[k - 1][1]) : 0), 0);
-    const end = 16.0 + 6.4 * R(), walk = clamp(len / (4.2 + 2.2 * R()), 2.6, 7.5);
+    // 灯亮（14.4–15.8 秒）以后才动身，20.8 秒前全到；尾声 Z1 倒放到 14.4 秒时场上一个人都不剩
+    const walk = clamp(len / (4.5 + 2 * R()), 2.4, 5.2), end = 14.8 + (20.8 - 14.8 - walk) * R() + walk;
     out.push({ path: path.map(([x, z]) => [S(x), S(z)]), len: S(len), end, walk, seat: s.seat, kid: s.kid, ph: TAU * R() });
   });
   return out;
@@ -182,13 +183,13 @@ export function world() {
     // 南北大街两侧（x 在 ±[7.5, 16]），从空场往南、往北
     for (const zs of [-1, 1]) run(zs * sq, zs * (INNER - 1), gapsZ, (lo, hi, first) => {
       const x0 = sg < 0 ? -m2 - 8.5 : m2 + 0.5, x1 = x0 + 8;
-      if (first) bld(x0, x1, lo, hi, { ...shopH(), ax: 'x', front: zs < 0 ? 'S' : 'N' });
+      if (first) bld(sg < 0 ? -HALF0 + 0.3 : m2 + 0.5, sg < 0 ? -m2 - 0.5 : HALF0 - 0.3, lo, hi, { ...shopH(), ax: 'x', front: zs < 0 ? 'S' : 'N' });
       else bld(x0, x1, lo, hi, { ...shopH(), ax: 'z', front: sg < 0 ? 'E' : 'W' });
     });
     // 东西大街两侧（z 在 ±[7.5, 16]），从空场往东、往西
     for (const xs of [-1, 1]) run(xs * sq, xs * (INNER - 1), gapsX, (lo, hi, first) => {
       const z0 = sg < 0 ? -m2 - 8.5 : m2 + 0.5, z1 = z0 + 8;
-      if (first) bld(lo, hi, z0, z1, { ...shopH(), ax: 'z', front: xs < 0 ? 'E' : 'W' });
+      if (first) bld(lo, hi, sg < 0 ? -HALF0 + 0.3 : m2 + 0.5, sg < 0 ? -m2 - 0.5 : HALF0 - 0.3, { ...shopH(), ax: 'z', front: xs < 0 ? 'E' : 'W' });
       else bld(lo, hi, z0, z1, { ...shopH(), ax: 'x', front: sg < 0 ? 'S' : 'N' });
     });
   }
