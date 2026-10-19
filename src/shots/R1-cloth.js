@@ -1,15 +1,17 @@
 // 二 · 望奎（R1a–R1f）。S5 名录闪白，白退下去就是 R1a 的雪原线稿（本段开头 0.7 秒那层白）。
-// R1a–R1d 是一条不切的滑行镜头，在一张等轴测的线稿地图上走：雪原和两条河 → 双龙城的城墙和平房 → 城东的打麦场。
-// 走到场院天就黑了：整张图暗下去，窗子一扇扇亮，场院中间那座影戏台（R1c 立杆上梁，R1d 上顶、挂幕、绷布）的亮子亮起来，是全图最亮的东西，
-// 人从四面走过来坐下。R1f 镜头绕到布的正面推上去，直到看见经纬的织纹：灯在背面，光从线之间过来。
+// R1a–R1d 是一条不切的滑行镜头，在一张等轴测的线稿地图上走：雪原、两条河、村屯 → 双龙城的土城墙和南门楼
+// → 进城沿南大街往北 → 十字街口的空场。到街口时台正在搭（R1c 立杆上梁，R1d 上顶、挂幕、绷布），天跟着黑下来：
+// 整张图暗下去，窗子一扇扇亮，影戏台的亮子亮起来，是全图最亮的东西，人从四面街巷走进来、坐上小马扎。
+// R1f 镜头绕到布的正面推上去，直到看见经纬的织纹：灯在背面，光从线之间过来。
+// 城、台、人都按真实尺寸（一米 = 31 单位，见 src/art/R1-town.js），镜头靠缩放把戏台推大，不放大道具。
 //
 // 段内时间基准：T = shotStarts(SEQ)。雪、灯焰按 ctx.t（全片秒），窗和观众按段内秒。
-// 本文件只导出 drawR1；地图和画具在 src/art/R1-iso.js。
+// 本文件只导出 drawR1；地图在 src/art/R1-town.js（布局）和 R1-iso.js（画法），戏台在 R1-stage.js。
 import { clamp, lerp, ramp, win, EASE } from '../engine/time.js';
-import { C, H, CX, rgba } from '../engine/tokens.js';
+import { C, W, H, CX, rgba } from '../engine/tokens.js';
 import { text, label } from '../engine/paint.js';
 import { shotStarts, seqById, shotById } from '../plan.js';
-import { drawTown, BOOTH } from '../art/R1-iso.js';
+import { drawTown, BOOTH, M } from '../art/R1-iso.js';
 
 const SEQ = seqById('R1'), T = shotStarts(SEQ), END = T.end;
 const tx = (shot, key) => shotById(shot).text[key];
@@ -20,18 +22,19 @@ const ISO = { yaw: Math.PI / 4, pitch: 0.6 };
 const CLOTH_C = [BOOTH.x, BOOTH.y0 + BOOTH.ch / 2, BOOTH.z];
 // 推近布面的倍数按布宽折算：原来那块布宽 90，推到 21.5 倍正好铺满画幅；戏台的亮子宽 62，倍数跟着放大。
 const KS = 90 / BOOTH.cw;
-// [段内秒, 对准点, 缩放]。2026-10-16 重排：R1a/R1b/R1c 保持设计时长，R1d 12→8、R1f 11→6，
-// 所以前五个关键帧不动，R1d 和 R1f 里的四个按「落在该镜的百分之几」重新落到新时长上。
+const m3 = (x, y, z) => [x * M, y * M, z * M];          // 米 → 世界单位
+// [段内秒, 对准点, 缩放]。全图 0.034 倍时一米不到一像素，城（360 米见方）占画面三分之一；
+// 进城沿街 0.3–0.5 倍，一栋三间房一两百像素；到街口 0.6–0.7 倍；R1d 推到 4.2 倍，3 米的台子五六百像素宽。
 const KEYS = [
-  [0, [-1080, 0, 820], 0.56],
-  [3.0, [-760, 0, 560], 0.62],
-  [5.6, [-60, 0, 30], 1.12],
-  [7.6, [60, 0, 10], 1.2],
-  [10.4, [640, 0, 120], 1.55],
-  [12.7, [560, 0, 120], 1.3],
-  [15.7, [690, 20, 150], 1.75],
-  [18.3, [BOOTH.x, 30, BOOTH.z + 40], 2.6],
-  [T.R1f, [BOOTH.x, BOOTH.y0 + 6, BOOTH.z + 10], 3.8],
+  [0, m3(-330, 0, 300), 0.034],                      // 雪原：左边两河相汇，右边远远一座城
+  [3.0, m3(-190, 0, 255), 0.05],
+  [5.6, m3(-30, 0, 214), 0.14],                      // 城墙、南门楼
+  [7.6, m3(0, 0, 196), 0.27],
+  [10.2, m3(0, 0, 45), 0.48],                        // 进城，沿南大街往北
+  [12.0, m3(-3, 0.5, -2), 0.68],                     // 十字街口，台正在搭
+  [15.5, m3(-8, 1.0, -10), 0.62],                    // 天黑：退开一点看四面的窗一扇扇亮，台上灯亮
+  [19.0, [BOOTH.x, 30, BOOTH.z + 110], 1.9],         // 人从四条街进来坐下
+  [T.R1f, [BOOTH.x, BOOTH.y0 + 6, BOOTH.z + 10], 4.2],
   [T.R1f + 2.0, CLOTH_C, 21.5 * KS],
   [END, [BOOTH.x, CLOTH_C[1] + 6 / KS, BOOTH.z], 72 * KS],
 ];
@@ -54,7 +57,7 @@ const XS = KEYS.map(k => k[0]);
 const AT = [0, 1, 2].map(j => KEYS.map(k => k[1][j])), LZ = KEYS.map(k => Math.log(k[2]));
 function camera(tau) {
   const turn = ramp(tau, T.R1f - 0.4, T.R1f + 2.0, EASE.draw);         // 绕到布的正面
-  return { yaw: lerp(ISO.yaw, 0, turn), pitch: lerp(ISO.pitch, 0, turn), z: Math.exp(hermite(tau, XS, LZ)), at: AT.map(a => hermite(tau, XS, a)) };
+  return { yaw: lerp(ISO.yaw, 0, turn), pitch: lerp(ISO.pitch, 0, turn), z: Math.exp(hermite(tau, XS, LZ)), at: AT.map(a => hermite(tau, XS, a)), turn };
 }
 
 // 字幕：白天在纸色地图上用墨字，夜里用骨白
@@ -75,13 +78,16 @@ export function drawR1(c, tau, ctx) {
   // rr 跟着镜头实际的放大倍数（z）走，不跟段内秒：推近到布边快出画时织纹已经换过来，
   // monolith 里那圈亮边（画在布面坐标里，会被放大）也跟着 rr 淡掉，不留一条亮框。
   const fine = u > 0 ? { rr: ramp(cam.z, 5 * KS, 13 * KS, EASE.draw), pitch: 2.6 / KS } : null;
-  drawTown(c, ctx, cam, { tau, dusk, screenK, fine, snow: 1 - ramp(u, 2.5, 5.0, EASE.sine), labels: win(tau, 0.6, T.R1c + 1.2, 0.8) });
+  // 绕到布的正面时，正交镜头没有近处的裁切：台前的观众、空场南边的铺面会叠到布上。
+  // 按「镜头离布多远」淡掉近处的东西（推得越近，裁得越近），远处的房子也淡掉，布后面只剩台子本身。
+  const clip = cam.turn > 0 ? { at: CLOTH_C, near: 0.8 * W / cam.z / cam.turn, far: 2.2 * W / cam.z / cam.turn } : null;
+  drawTown(c, ctx, cam, { tau, dusk, screenK, fine, clip, snow: 1 - ramp(u, 2.5, 5.0, EASE.sine), labels: win(tau, 0.6, T.R1c + 1.2, 0.8) });
 
   caption(c, tx('R1a', 'cap'), win(tau, 0.8, T.R1b - 0.2, 0.5), false, 34);
-  caption(c, tx('R1b', 'cap'), win(tau, T.R1b + 0.4, T.R1c - 0.2, 0.5), false);
+  caption(c, tx('R1b', 'cap'), win(tau, T.R1b + 0.3, T.R1c - 0.15, 0.5), false);
   caption(c, tx('R1c', 'cap'), win(tau, T.R1c + 0.4, T.R1d + 0.6, 0.5), false);
-  // R1d：天黑、人走过来坐下以后，两句五十年代的盛况
-  const a1 = win(tau, T.R1d + 2.2, T.R1d + 5.5, 0.45), a2 = win(tau, T.R1d + 5.7, T.R1f - 0.25, 0.45);
+  // R1d：天黑、灯亮以后，两句五十年代的盛况；人在这两句里陆续走进来坐下
+  const a1 = win(tau, T.R1d + 2.2, T.R1d + 7.65, 0.45), a2 = win(tau, T.R1d + 7.8, T.R1f - 0.2, 0.45);
   caption(c, tx('R1d', 'a'), a1, true, 30);
   caption(c, tx('R1d', 'b'), a2, true, 30);
   label(c, tx('R1d', 'src'), CX, 1046, { size: 17, color: rgba(C.bone, 0.55), align: 'center', alpha: Math.max(a1, a2) });

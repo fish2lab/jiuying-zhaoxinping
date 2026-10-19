@@ -30,12 +30,12 @@ const shade = (c, a, col = C.night) => { if (a > 0) { c.fillStyle = a >= 0.999 &
 // 机位抄 R1d 推到戏台跟前那一刻（src/shots/R1-cloth.js 的 KEYS，段内 18.3 秒）：观众已坐定、窗都亮着。
 // 这一镜把 drawTown 的段内秒从 23 倒回 14：人从座位上起来、沿来路走散，窗按亮起的反序一扇扇灭；
 // 台口那块布另由 screenK 慢慢调暗。镜头一边很慢地往后退一点。
-const Z1_CAM0 = { yaw: Math.PI / 4, pitch: 0.6, z: 2.6, at: [720, 30, 160] };
-const Z1_CAM1 = { yaw: Math.PI / 4, pitch: 0.62, z: 2.05, at: [700, 30, 150] };
+const Z1_CAM0 = { yaw: Math.PI / 4, pitch: 0.6, z: 2.3, at: [0, 30, -90] };
+const Z1_CAM1 = { yaw: Math.PI / 4, pitch: 0.62, z: 0.95, at: [-150, 30, -220] };
 function drawZ1(c, ctx, u) {
   const back = ramp(u, 0, 13, EASE.draw);
   const cam = { yaw: Z1_CAM0.yaw, pitch: lerp(Z1_CAM0.pitch, Z1_CAM1.pitch, back), z: Z1_CAM0.z * Math.pow(Z1_CAM1.z / Z1_CAM0.z, back), at: Z1_CAM0.at.map((v, i) => lerp(v, Z1_CAM1.at[i], back)) };
-  const tau = lerp(23, 14, ramp(u, 2.2, 11.0, EASE.draw));
+  const tau = lerp(25, 14.4, ramp(u, 2.2, 11.0, EASE.draw));
   const screenK = 1 - 0.88 * ramp(u, 6.5, 12.0, EASE.sine);
   drawTown(c, ctx, cam, { dusk: 1, screenK, tau, snow: 1, labels: 0 });
   caption(c, tx('Z1', 'a'), win(u, 1.4, 12.2, 0.45));
