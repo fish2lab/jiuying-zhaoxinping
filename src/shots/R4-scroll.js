@@ -490,6 +490,25 @@ function drawR4c(c, ctx, u) {
   if (dark >= 1) { c.fillStyle = C.night; c.fillRect(0, 0, W, H); }
 }
 
+// 片头 R4p 借用的一半台：只画旗和左边的薛丁山（不画布、不画樊梨花），右边由片头那个武生自己接着演。
+// 画进调用方给的白底层：投影是 multiply，白底上留下的就是这两样的透过率，调用方再整层 multiply 到布上。
+export function duetLeft(g, ctx, u) {
+  const f = flame(ctx.t), sh = shake(u), nd = nod(u), L = { x: LAMP.x + f.dx, y: LAMP.y + f.dy };
+  let p = ctx.P.begin(ctx.scale);
+  flags(p, u, ctx.t);
+  const OF = optics(1, D_FLAG, LAMP.s);
+  ctx.P.project(g, { lx: L.x, ly: L.y, m: OF.m, w: OF.w, scale: ctx.scale });
+  const xp = xue(u), x0 = X_X + xp.dx;
+  const a = { ...POSE_STAND, ...jointsOf(xp), chest: xp.chest + 0.012 * Math.sin(ctx.t * 0.9 + 1), head: xp.head - 0.04 * nd };
+  const M = mirror(solve({ x: x0, y: BASE_Y + xp.dy, s: PS, a }), x0, xp.sx);
+  p = ctx.P.begin(ctx.scale);
+  drawPuppet(p, M, { alpha: 1, t: ctx.t, ribbon: 0.15 * Math.sin(ctx.t * 1.3) + 0.3 * Math.abs(sh) });
+  ctx.P.project(g, { lx: L.x, ly: L.y, m: 1, w: 0, scale: ctx.scale });
+  const R = rodAnchors(M), FOOT = { neck: [x0 + 70 * xp.sx, 1500], handFront: [x0 - 140 * xp.sx, 1560], handBack: [x0 + 330 * xp.sx, 1520] };
+  for (const key of ['neck', 'handFront', 'handBack']) rod(g, R[key], FOOT[key]);
+  return { nod: nd, shake: sh };
+}
+
 // R4a、R4b 的秒数按设计时长（14、12）写，入口把镜内秒还原成设计秒：动画快慢不变、只是被压缩，末帧仍是设计末帧。
 // R4c 跟着录音走，镜内秒就是录音选段里的秒，不缩放。
 const K = { R4a: 14 / 10, R4b: 12 / 8 };

@@ -6,7 +6,7 @@
 import { clamp, lerp, ramp, win, EASE } from '../engine/time.js';
 import { C, W, H, rgba } from '../engine/tokens.js';
 import { text, label, layer, measure, reset } from '../engine/paint.js';
-import { drawX } from './R4-scroll.js';
+import { duetLeft } from './R4-scroll.js';
 import { cloth, flame, optics } from '../engine/light.js';
 import { stage, rod, LAMP, STAND, ROD_FOOT, POSE_STAND, dropArm } from '../art/stage.js';
 import { solve, drawPuppet, rodAnchors } from '../puppet/wusheng.js';
@@ -199,25 +199,32 @@ function drawA3(c, ctx, u) {                       // u 是 A3 镜内的设计�
   // 名录和年份不在这里报，留到尾轮 Z1 一处
 }
 
-// ---------- R4p 开场先唱几秒：A2 落定的亮子上，从虚里淡入一段《三请樊梨花》，再虚化淡出，回到同一块亮子出片名 ----------
-// 画面就是 R4c 在选段 R4P_FROM 秒起的那几秒（两人同台对唱），声音是同一段录音（plan.js 的 clip）。
-// 虚化不用 ctx.filter：缩成 1/12 再平滑放大是一张固定的「虚」图，按 b 在清楚和虚之间混，强度连续、不跳。
+// ---------- R4p 开场先唱几秒：武生就站在 A2 落定的位置入戏，布上淡入几面旗和左边的薛丁山，对着唱 ----------
+// 声音是《三请樊梨花》同一段录音（plan.js 的 clip，选段 R4P_FROM 秒起）。旗和薛丁山画在一张白底层上（投影是 multiply），
+// 整层虚化、multiply 到布上：进来时由虚变实，收尾时只有它们虚化隐没，武生和布不动，接片名。
+// 虚化不用 ctx.filter：缩成 1/12 再平滑放大是一张固定的「虚」图，按 b 在清楚和虚之间混，强度连续、不跳。层每帧新开（缓存的层会被浏览器换绘制后端）。
 export const R4P_FROM = 17.0;
 const R4P_D = 7.5;
 function drawR4p(c, ctx, u) {
-  stage(c, ctx, { rods: { neck: 1, handFront: 1, handBack: 1 } });
   const a = ramp(u, 0, 1.4, EASE.sine) * (1 - ramp(u, R4P_D - 1.8, R4P_D, EASE.sine));
-  if (a <= 0) return;
   const b = Math.max(1 - ramp(u, 0, 1.6, EASE.sine), ramp(u, R4P_D - 2.4, R4P_D - 0.4, EASE.sine));
   const s = ctx.scale, pw = Math.round(W * s), ph = Math.round(H * s);
-  const S = layer(pw, ph), B = layer(Math.ceil(pw / 12), Math.ceil(ph / 12));   // 每帧新开：缓存的层会被浏览器换绘制后端，像素随先后顺序变
-  reset(S.c); S.c.fillStyle = '#000'; S.c.fillRect(0, 0, pw, ph); S.c.setTransform(s, 0, 0, s, 0, 0);
-  S.c.save(); drawX(S.c, R4P_FROM + u, ctx); S.c.restore(); reset(S.c);
-  if (b > 0) {
-    reset(B.c); B.c.imageSmoothingEnabled = true; B.c.imageSmoothingQuality = 'high'; B.c.drawImage(S.cv, 0, 0, B.cv.width, B.cv.height);
-    S.c.imageSmoothingEnabled = true; S.c.imageSmoothingQuality = 'high'; S.c.globalAlpha = b; S.c.drawImage(B.cv, 0, 0, pw, ph); reset(S.c);
+  let side = { nod: 0, shake: 0 }, S = null;
+  if (a > 0) {
+    S = layer(pw, ph); const B = layer(Math.ceil(pw / 12), Math.ceil(ph / 12));
+    reset(S.c); S.c.fillStyle = '#fff'; S.c.fillRect(0, 0, pw, ph); S.c.setTransform(s, 0, 0, s, 0, 0);
+    S.c.save(); side = duetLeft(S.c, ctx, R4P_FROM + u); S.c.restore(); reset(S.c);
+    if (b > 0) {
+      reset(B.c); B.c.imageSmoothingEnabled = true; B.c.imageSmoothingQuality = 'high'; B.c.drawImage(S.cv, 0, 0, B.cv.width, B.cv.height);
+      S.c.imageSmoothingEnabled = true; S.c.imageSmoothingQuality = 'high'; S.c.globalAlpha = b; S.c.drawImage(B.cv, 0, 0, pw, ph); reset(S.c);
+    }
   }
-  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = a; c.drawImage(S.cv, 0, 0); c.restore();
+  // 武生入戏：跟着板轻轻点头；薛丁山拱手一请时（选段 18.4 秒），前手抬起来回一下礼
+  const k = a, reply = win(R4P_FROM + u, 18.6, 21.4, 0.7);
+  const pose = { ...POSE_STAND, head: POSE_STAND.head - 0.05 * side.nod * k, chest: POSE_STAND.chest + 0.03 * side.shake * k,
+    armFrontU: POSE_STAND.armFrontU + 0.55 * reply, armFrontF: POSE_STAND.armFrontF - 0.25 * reply, handFront: POSE_STAND.handFront + 0.15 * reply };
+  stage(c, ctx, { pose, rods: { neck: 1, handFront: 1, handBack: 1 } });
+  if (S) { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'multiply'; c.globalAlpha = a; c.drawImage(S.cv, 0, 0); c.restore(); }
 }
 
 const K = { A0: 7 / 6, A1: A1_D / 5, A2: A2_D / 4, A3: 8 / 5 };
