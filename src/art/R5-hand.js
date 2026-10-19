@@ -111,7 +111,7 @@ export function frameOf(psi, dip, roll) {
 }
 
 // ---------- 画 ----------
-const SKIN = mixHex(C.bone, C.hide, 0.34), SKIN_LIT = mixHex(C.bone, C.lampHot, 0.22), SKIN_SHADE = mixHex(mixHex(C.bone, C.hide, 0.5), C.night, 0.3);
+const SKIN = mixHex(C.bone, C.hide, 0.42), SKIN_LIT = mixHex(C.bone, C.lampHot, 0.3), SKIN_SHADE = mixHex(mixHex(C.bone, C.hide, 0.6), C.night, 0.32);
 const NAIL = mixHex(C.bone, C.cloth, 0.5);
 const INK = a => rgba(C.night, 0.66 * a), CREASE = a => rgba(C.night, 0.3 * a);
 const CLOTH = mixHex(C.night2, C.hideThick, 0.3), CLOTH_LIT = mixHex(C.night2, C.hideThick, 0.62), CLOTH_IN = C.night;
@@ -183,14 +183,18 @@ export function drawHand(c, V, o) {
   const fd = unit(add(scl(Fr.h, -Math.cos(elev)), [0, Math.sin(elev), 0])), toward = dot(fd, V.F) > 0;
   const e1 = unit(cross(fd, Math.abs(fd[1]) < 0.95 ? [0, 1, 0] : [1, 0, 0])), e2 = cross(fd, e1);
   const ringOf = (ctr, r, n = 28) => Array.from({ length: n }, (_, i) => { const t = (i / n) * Math.PI * 2, e = add(scl(e1, Math.cos(t)), scl(e2, Math.sin(t))); return { p: S(add(ctr, scl(e, r))), vis: dot(e, V.F) >= 0 }; });
-  const cuffC = add(wrist, scl(fd, 1.8 * CM)), hemC = add(wrist, scl(fd, 3.6 * CM)), endC = add(wrist, scl(fd, 28 * CM));
-  const cuff = ringOf(cuffC, 4.1 * CM), hem = ringOf(hemC, 4.3 * CM), end = ringOf(endC, 5.6 * CM);
+  const cuffC = add(wrist, scl(fd, 1.8 * CM)), hemC = add(wrist, scl(fd, 3.5 * CM)), endC = add(wrist, scl(fd, 13 * CM));
+  const cuff = ringOf(cuffC, 4.1 * CM), hem = ringOf(hemC, 4.25 * CM), end = ringOf(endC, 4.9 * CM);
   const arcs = (ring, all) => { const p = new Path2D(); let on = false; for (let i = 0; i <= ring.length; i++) { const q = ring[i % ring.length]; if (all || q.vis) { on ? p.lineTo(q.p[0], q.p[1]) : p.moveTo(q.p[0], q.p[1]); on = true; } else on = false; } return p; };
   const sleeve = () => {
     const sh = addPoly(new Path2D(), hull([...cuff, ...end].map(q => q.p)));
-    const c0 = S(cuffC), c1 = S(endC);
-    const fade = c.createLinearGradient(c0[0], c0[1], c1[0], c1[1]);
-    fade.addColorStop(0, rgba(CLOTH, 1)); fade.addColorStop(0.45, rgba(CLOTH, 0.97)); fade.addColorStop(1, rgba(CLOTH, 0));
+    // 淡出按屏幕上的袖筒走：从袖口最远的那一点之后一段才开始淡，到袖筒尾圈最远处淡完（袖筒朝着镜头时轴很短，不能只拿两个圆心算）
+    const c0 = S(cuffC), c1 = S(endC), al0 = Math.hypot(c1[0] - c0[0], c1[1] - c0[1]) || 1, as = [(c1[0] - c0[0]) / al0, (c1[1] - c0[1]) / al0];
+    const far = ring => Math.max(...ring.map(q => (q.p[0] - c0[0]) * as[0] + (q.p[1] - c0[1]) * as[1]));
+    const tEnd = Math.max(far(end), 1), tCuff = clamp(far(cuff) / tEnd, 0, 0.9), tMid = lerp(tCuff, 1, 0.5);
+    const g0 = c0, g1 = [c0[0] + as[0] * tEnd, c0[1] + as[1] * tEnd];
+    const fade = c.createLinearGradient(g0[0], g0[1], g1[0], g1[1]);
+    fade.addColorStop(0, rgba(CLOTH, 1)); fade.addColorStop(tMid, rgba(CLOTH, 1)); fade.addColorStop(1, rgba(CLOTH, 0));
     c.fillStyle = fade; c.fill(sh);
     const [nx, ny] = litSide(c0, c1, c0), rs = px(4.6, c0[2]);
     const lit = c.createLinearGradient(c0[0] + nx * rs, c0[1] + ny * rs, c0[0] - nx * rs * 0.3, c0[1] - ny * rs * 0.3);
@@ -209,8 +213,8 @@ export function drawHand(c, V, o) {
     // 袖口一圈、翻边一道（只画朝着镜头的那半圈），轮廓顺着袖筒淡出
     c.strokeStyle = HEM(1.3); c.lineWidth = LW; c.stroke(arcs(cuff, !toward));
     c.strokeStyle = HEM(0.75); c.lineWidth = 1; c.stroke(arcs(hem, false));
-    const edge = c.createLinearGradient(c0[0], c0[1], c1[0], c1[1]);
-    edge.addColorStop(0, HEM(1)); edge.addColorStop(0.55, HEM(0.55)); edge.addColorStop(1, HEM(0));
+    const edge = c.createLinearGradient(g0[0], g0[1], g1[0], g1[1]);
+    edge.addColorStop(0, HEM(1)); edge.addColorStop(tMid, HEM(0.7)); edge.addColorStop(1, HEM(0));
     c.strokeStyle = edge; c.lineWidth = LW; c.stroke(sh);
   };
   if (!toward) sleeve();

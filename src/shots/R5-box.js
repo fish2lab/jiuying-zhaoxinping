@@ -1,8 +1,9 @@
 // 四 · 箱（R5a、R5b）：头和身子分开放，换着搭。
 //
 // R5a 影箱：R3a 留下一块亮着的空布，布前摆进一只轴测（正交）的木箱（src/engine/space.js 的 view），箱盖真铰链、会掀开。
-//          箱内两格：左格平叠三副没装头的影身，右格平摆十二个头茬。箱外一张桌子，桌上躺着一副没头的身子。
-//          一只手从右格捏起武生那颗盔，放到桌上那副身子的脖子上。手在箱子的同一个空间里，会随透视走。
+//          箱内两格：左格平叠三副没装头的影身，右格平摆十二个头茬。箱外一张空桌子。
+//          一只手（src/art/R5-hand.js，带袖口）先从左格捏起最上面那副武生的影身，放到桌上；再回右格捏起武生的盔，
+//          对准脖子放下、松手、抬走。手在箱子的同一个空间里，离镜头近就大；捏起的皮随手转，提着时下垂、轻晃。
 // R5b 四类角：生、旦、净、丑依次走上同一块布，站定亮相，名字挂在各自身侧。末尾旦净丑退下，生走到布当中，
 //          接 P1 正对着亮子的那一帧。
 // 原来的 R5c「一路刀法」（64 颗头茬）和 R5d「收」，2026-10-19 撤掉。
@@ -11,7 +12,7 @@
 // 箱里的影人是平放的皮，也画进同一张透过率层，再用 onPlane 贴到箱底的水平面上（同一套光学，不是平贴在黑底上）。
 import { lerp, ramp, win, clamp, keys, EASE } from '../engine/time.js';
 import { C, W, H, CX, rgba, mixHex } from '../engine/tokens.js';
-import { text, label, addPoly, strokeOutline, spline } from '../engine/paint.js';
+import { text, label } from '../engine/paint.js';
 import { cloth, flame, lampGlow, optics } from '../engine/light.js';
 import { view, onPlane, poly3, boxFaces } from '../engine/space.js';
 import { box, lamp, caption, LINE } from '../art/bench.js';
@@ -23,7 +24,6 @@ import { drawHand } from '../art/R5-hand.js';
 
 const SEQ = seqById('R5'), T = shotStarts(SEQ), R5A = shotById('R5a');
 const tx = (shot, key) => shotById(shot).text[key];
-const S = (pts, step = 5) => spline(pts, step, true);
 
 // 把几层影人画进同一张透过率层，再投到布上。passes: {T, pose, only, orn, alpha}
 function lit(c, ctx, passes, o = {}) {
@@ -132,34 +132,34 @@ const up = (p, dx, dy, dz) => [p[0] + dx, p[1] + dy, p[2] + dz];
 
 // ---------- 手的时间表 ----------
 // 先从左格拿一副影身放到桌上，再从右格捏起武生的盔，对准脖子装上。
-// 手按 R5a 的真实秒 r 走（镜头表的 hold 放慢的是字幕那几秒，手的快慢照人手的快慢）；r 9.4 之前要出画，箱子 r 9.9 起淡出。
+// 手按 R5a 的真实秒 r 走（镜头表的 hold 放慢的是字幕那几秒，手的快慢照人手的快慢）。按现在的 hold（1.0 秒），
+// 箱子 r 8.2 起淡出，手 r 7.25 出画；hold 改短的话这张表要跟着收。箱盖掀到一半（r 0.75）手就从画外往里伸。
 // 位置：每一程是一串世界点（捏点），过点的样条，按一条缓动走完；两程之间手停在上一程的终点。
-const G0 = [1150, 420, 280], GX = [1200, 470, 600];          // 从右边画外进来，最后从右前方出画
+const G0 = [1360, 440, 300], GX = [1420, 520, 640];          // 从右边画外进来，最后从右边出画（两处都在画框外）
+// 两点之间的一道弧：n 个等距的中间点，中间拱起 lift。长的一程多放几个点，手在长路上走得匀
+const arc = (A, B, n, lift) => Array.from({ length: n }, (_, i) => { const f = (i + 1) / (n + 1); return [lerp(A[0], B[0], f), lerp(A[1], B[1], f) + lift * Math.sin(Math.PI * f), lerp(A[2], B[2], f)]; });
+const LB0 = up(gB0, 0, 100, 0), LB1 = up(gB1, 0, 90, 0), LH0 = up(gH0, 0, 110, 0), LH1 = up(gH1, 0, 80, 0), SEAT = up(gH1, 10, 24, -6);
 const MOVES = [
-  { r: [1.25, 2.45], pts: [G0, [330, 300, 150], up(gB0, 0, 115, 0), gB0], e: EASE.draw },                     // 伸进来，下探到影身边上
-  { r: [2.68, 3.95], pts: [gB0, up(gB0, 0, 150, 0), [250, 270, 300], up(gB1, 0, 115, 0), gB1], e: EASE.draw },  // 提起，移到桌上，放下
-  { r: [4.15, 5.18], pts: [gB1, up(gB1, 0, 140, 0), [420, 270, 210], up(gH0, 0, 115, 0), gH0], e: EASE.draw },  // 回到右格，下探到盔边上
-  { r: [5.42, 6.72], pts: [gH0, up(gH0, 0, 150, 0), [330, 240, 330], up(gH1, 0, 90, 0), up(gH1, 10, 26, -6)], e: EASE.draw },  // 提起，移到脖子上方
-  { r: [6.72, 7.28], pts: [up(gH1, 10, 26, -6), up(gH1, 2, 8, -1), gH1], e: EASE.settle },                    // 对准脖子，放下
-  { r: [7.55, 8.75], pts: [gH1, up(gH1, 30, 160, 10), GX], e: EASE.lift },                                      // 抬起，离开
+  { r: [0.75, 1.88], pts: [G0, ...arc(G0, [330, 290, 150], 1, 20), [330, 290, 150], up(gB0, 0, 105, 0), gB0], e: EASE.sine },   // 伸进来，下探到影身边上
+  { r: [1.98, 3.50], pts: [gB0, LB0, ...arc(LB0, LB1, 3, 110), LB1, gB1], e: EASE.sine },         // 提起，移到桌上，放下
+  { r: [3.60, 4.42], pts: [gB1, up(gB1, 0, 120, 0), [420, 250, 210], LH0, gH0], e: EASE.sine },   // 回到右格，下探到盔边上
+  { r: [4.52, 5.70], pts: [gH0, LH0, ...arc(LH0, LH1, 2, 70), LH1, SEAT], e: EASE.sine },         // 提起，移到脖子上方
+  { r: [5.70, 6.18], pts: [SEAT, up(gH1, 2, 7, -1), gH1], e: EASE.settle },                       // 对准脖子，放下
+  { r: [6.40, 7.25], pts: [gH1, up(gH1, 30, 160, 10), ...arc(up(gH1, 30, 160, 10), GX, 1, 30), GX], e: EASE.lift },   // 抬起，离开
 ];
 const PB0 = BODY0.th + REL_B, PB1 = TH1 + REL_B, PH0 = HEAD0.th + REL_H, PH1 = TH1 + REL_H;
 const HK = {
-  psi: [[1.25, 2.9], [2.3, PB0], [2.68, PB0], [3.95, PB1, EASE.draw], [4.15, PB1], [5.05, PH0], [5.42, PH0], [6.72, PH1, EASE.draw], [7.55, PH1], [8.75, PH1 + 0.5]],
-  dip: [[1.25, 0.35], [2.3, 0.62], [2.68, 0.62], [3.2, 0.45], [3.95, 0.6], [4.4, 0.4], [5.18, 0.62], [5.42, 0.62], [6.0, 0.45], [7.28, 0.6], [8.75, 0.3]],
-  roll: [[1.25, 0], [2.3, -0.3], [8.0, -0.3], [8.75, 0]],
-  open: [[1.25, 0], [2.15, 1], [4.2, 1], [4.6, 0.55], [5.0, 1], [7.6, 1], [8.4, 0.25]],
-  pinch: [[2.38, 0], [2.66, 1, EASE.settle], [3.9, 1], [4.16, 0, EASE.settle], [5.12, 0], [5.40, 1, EASE.settle], [7.26, 1], [7.50, 0, EASE.settle]],
-  alpha: [[1.25, 0], [1.45, 1], [8.45, 1], [8.75, 0]],
-  gy: [[1.25, FL], [2.68, FL + 6], [3.95, TX.top], [4.15, TX.top], [5.18, FL + 1], [5.42, FL + 1], [6.72, TX.top]],
+  psi: [[0.75, 2.9], [1.75, PB0], [1.98, PB0], [3.50, PB1], [3.60, PB1], [4.3, PH0], [4.52, PH0], [5.70, PH1], [6.40, PH1], [7.25, PH1 + 0.5]],
+  dip: [[0.75, 0.35], [1.75, 0.62], [1.98, 0.62], [2.5, 0.45], [3.50, 0.6], [3.85, 0.4], [4.42, 0.62], [4.52, 0.62], [5.0, 0.45], [6.18, 0.6], [7.25, 0.3]],
+  roll: [[0.75, 0], [1.8, -0.3], [6.6, -0.3], [7.25, 0]],
+  open: [[0.75, 0], [1.65, 1], [3.65, 1], [3.95, 0.55], [4.25, 1], [6.45, 1], [7.0, 0.25]],
+  pinch: [[1.78, 0], [1.97, 1, EASE.settle], [3.46, 1], [3.64, 0, EASE.settle], [4.34, 0], [4.51, 1, EASE.settle], [6.16, 1], [6.36, 0, EASE.settle]],
+  alpha: [[0.75, 0], [0.85, 1], [7.15, 1], [7.25, 0]],
+  gy: [[0.75, FL], [1.98, FL + 6], [3.50, TX.top], [3.60, TX.top], [4.42, FL + 1], [4.52, FL + 1], [5.70, TX.top]],
 };
-// 一串点上的样条（Catmull-Rom，按段长分配进度）
+// 一串点上的样条（Catmull-Rom）：每一段分到一样长的时间，过点时速度连续；点排得密的地方（提起、放下）就走得慢
 function along(pts, s) {
-  const n = pts.length - 1, L = [];
-  let tot = 0; for (let i = 0; i < n; i++) { const d = Math.hypot(...pts[i + 1].map((v, j) => v - pts[i][j])); L.push(d); tot += d; }
-  let acc = 0, i = 0; const want = clamp(s) * tot;
-  while (i < n - 1 && acc + L[i] < want) acc += L[i++];
-  const t = L[i] ? clamp((want - acc) / L[i]) : 0, P = k => pts[clamp(k, 0, n)];
+  const n = pts.length - 1, x = clamp(s) * n, i = Math.min(n - 1, Math.floor(x)), t = x - i, P = k => pts[clamp(k, 0, n)];
   const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2), t2 = t * t, t3 = t2 * t;
   return [0, 1, 2].map(j => 0.5 * (2 * p1[j] + (p2[j] - p0[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2 + (3 * p1[j] - p0[j] - 3 * p2[j] + p3[j]) * t3));
 }
