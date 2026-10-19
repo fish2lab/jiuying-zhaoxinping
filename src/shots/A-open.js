@@ -90,9 +90,10 @@ function drawA0(c, ctx, tau) {                     // tau 是还原后的设计�
 
 // ---------- 液晶屏：同一个影人，画成发光的像素 ----------
 // 先把影人（按布上的放大）画进全幅离屏层，缩成 cols×rows 个像素，每个像素拆成红绿蓝三条子像素，放大回去，再压一层像素缝。
-let lcd = null;
+let lcd = null, lcdOut = null;
+const hexRGB = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 function lcdBufs(cols, rows) {
-  if (!lcd || lcd.cols < cols || lcd.rows < rows) lcd = { cols, rows, small: layer(cols, rows), sub: layer(cols * 3, rows) };
+  if (!lcd || lcd.cols < cols || lcd.rows < rows) lcd = { cols, rows, small: layer(cols, rows) };
   return lcd;
 }
 function lcdScreen(c, ctx, st, B, o = {}) {
@@ -106,29 +107,46 @@ function lcdScreen(c, ctx, st, B, o = {}) {
   c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = alpha;
   c.fillStyle = C.screen; c.fillRect(0, 0, pw, ph);
   const Bp = B * s;
-  if (B < 1.5) { c.drawImage(ctx.scratch.cv, 0, 0); c.restore(); return; }
   const cols = Math.ceil(pw / Bp), rows = Math.ceil(ph / Bp), bufs = lcdBufs(cols, rows);
   // 2. 缩成像素
   const sm = bufs.small.c; sm.setTransform(1, 0, 0, 1, 0, 0); sm.clearRect(0, 0, bufs.cols, bufs.rows); sm.imageSmoothingEnabled = true; sm.imageSmoothingQuality = 'high';
   sm.drawImage(ctx.scratch.cv, 0, 0, cols * Bp, rows * Bp, 0, 0, cols, rows);
-  const src = sm.getImageData(0, 0, cols, rows).data, sub = bufs.sub.c, img = sub.createImageData(cols * 3, rows), d = img.data;
-  // 3. 每个像素拆成三条子像素；不亮的地方也留一点背光，让整块屏的子像素纹理看得见
-  const base = [16, 18, 22];
-  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-    const i = (y * cols + x) * 4, a = src[i + 3] / 255;
-    for (let ch = 0; ch < 3; ch++) {
-      const j = (y * cols * 3 + x * 3 + ch) * 4, v = Math.min(255, base[ch] + Math.pow(src[i + ch] / 255, 0.6) * 255 * a * 1.5);
-      d[j + ch] = v; d[j + 3] = 255;
+  const src = sm.getImageData(0, 0, cols, rows).data;
+  // 3. 每个像素拆成三条子像素；不亮的地方也留一点背光，让整块屏的子像素纹理看得见。
+  // 按面积算：输出的每一列、每一行各被哪几条子像素 / 哪几行像素盖住多少，就取多少。不能用放大缩小来画——
+  // Bp/3 不是整数时最近邻会让三色条忽宽忽窄、双线性缩小会跳着取样，整屏偏色都随 B 一帧一跳（A1 末、A2 初看得见的闪）。
+  const base = [16, 18, 22], val = new Float32Array(cols * rows * 3);
+  for (let i = 0, n = cols * rows; i < n; i++) {
+    const a = src[i * 4 + 3] / 255;
+    for (let ch = 0; ch < 3; ch++) val[i * 3 + ch] = Math.min(255, base[ch] + Math.pow(src[i * 4 + ch] / 255, 0.6) * 255 * a * 1.5);
+  }
+  const sw = Bp / 3, colW = [];                       // colW[x]：[[子像素序号, 盖住的宽度], ...]
+  for (let x = 0; x < pw; x++) {
+    const l = []; for (let k = Math.floor(x / sw); k * sw < x + 1; k++) { const w = Math.min(x + 1, (k + 1) * sw) - Math.max(x, k * sw); if (w > 1e-9 && k < cols * 3) l.push([k, w]); }
+    colW.push(l);
+  }
+  const line = r => { const o = new Float32Array(pw * 3); for (let x = 0; x < pw; x++) for (const [k, w] of colW[x]) { const ch = k % 3; o[x * 3 + ch] += w * val[(r * cols + ((k - ch) / 3)) * 3 + ch]; } return o; };
+  const lines = new Map(), getLine = r => { if (!lines.has(r)) lines.set(r, line(r)); return lines.get(r); };
+  // 4. 像素缝也按面积并进来：横缝每行一条（压 0.9），竖缝每条子像素一条（压 0.7），一列 / 一行被缝盖住多少就往屏底色拉多少
+  const gh = Math.max(1, Bp * 0.14), gv = Math.max(0.6, Bp * 0.07);
+  const gapCover = (p, step, g) => { let cov = 0; for (let k = Math.floor((p - g) / step); k * step < p + 1; k++) cov += Math.max(0, Math.min(p + 1, k * step + g) - Math.max(p, k * step)); return Math.min(1, cov); };
+  const gx = Float32Array.from({ length: pw }, (_, x) => 0.7 * gapCover(x, sw, gv)), scr = hexRGB(C.screen);
+  if (!lcdOut || lcdOut.cv.width !== pw || lcdOut.cv.height !== ph) lcdOut = layer(pw, ph);
+  const img = lcdOut.c.createImageData(pw, ph), d = img.data;
+  for (let y = 0; y < ph; y++) {
+    const r0 = Math.floor(y / Bp), cut = Math.min(y + 1, (r0 + 1) * Bp) - y, L0 = getLine(Math.min(r0, rows - 1)), L1 = cut < 1 ? getLine(Math.min(r0 + 1, rows - 1)) : null;
+    const gy = 0.9 * gapCover(y, Bp, gh);
+    for (let x = 0, j = y * pw * 4; x < pw; x++, j += 4) {
+      for (let ch = 0; ch < 3; ch++) {
+        let v = L1 ? cut * L0[x * 3 + ch] + (1 - cut) * L1[x * 3 + ch] : L0[x * 3 + ch];
+        v += (scr[ch] - v) * gy; v += (scr[ch] - v) * gx[x];
+        d[j + ch] = v;
+      }
+      d[j + 3] = 255;
     }
   }
-  sub.putImageData(img, 0, 0);
-  c.imageSmoothingEnabled = false; c.drawImage(bufs.sub.cv, 0, 0, cols * 3, rows, 0, 0, cols * Bp, rows * Bp); c.imageSmoothingEnabled = true;
-  // 4. 像素缝：横缝每行一条，竖缝每条子像素一条
-  c.fillStyle = rgba(C.screen, 0.9);
-  const gh = Math.max(1, Bp * 0.14), gv = Math.max(0.6, Bp * 0.07);
-  for (let y = 0; y < rows; y++) c.fillRect(0, y * Bp, pw, gh);
-  c.fillStyle = rgba(C.screen, 0.7);
-  for (let x = 0; x < cols * 3; x++) c.fillRect(x * Bp / 3, 0, gv, ph);
+  lcdOut.c.putImageData(img, 0, 0);
+  c.drawImage(lcdOut.cv, 0, 0);
   // 5. 一点光晕：小图平滑放大叠上去
   c.globalCompositeOperation = 'lighter'; c.globalAlpha = alpha * 0.4; c.drawImage(bufs.small.cv, 0, 0, cols, rows, 0, 0, cols * Bp, rows * Bp);
   c.restore();
