@@ -1,9 +1,9 @@
 // 尾 · 传灯（Z1–Z4）：画面在 R4c 暗下去，唱段还在往下唱、越来越弱，片子讲今天。
 //   Z1 看戏的人少了：从黑里亮出 R1d 那个轴测机位——夜里的场院，戏台的布亮着，台前坐满了人。人一个个起身走散，
-//      窗一扇扇灭了，台口那块布也暗下去（R1d 那一段时间倒着走）。字幕讲观众流失、艺人老了。
-//   Z2 交到下一双手里：幕后，一双手把三根签递给另一双手；接过签的那一刻，布上的影人动一下。字幕讲保护：
-//      接班、录像、整理影卷、新成员、进课堂。末尾镜头推过布到幕前。
-//   Z3 又有人来看：幕前的亮子重新亮起来，布前的暗处一个个冒出看戏人的剪影，有大人也有孩子。字幕讲传习所和新编戏、录像光碟和电子档案（数字化）、国家「十五五」规划里的数字非遗。
+//      窗一扇扇灭了，台口那块布也暗下去（R1d 那一段时间倒着走）。字幕一句：观众少了、艺人老了。
+//   Z2 交到下一双手里：幕后，一双手把三根签递给另一双手；接过签的那一刻，布上的影人动一下。字幕讲传承：
+//      新成员进团、皮影戏进课堂（第五轮删掉了代表人物那一句，只讲现状）。末尾镜头推过布到幕前。
+//   Z3 又有人来看：幕前的亮子重新亮起来，布前的暗处一个个冒出看戏人的剪影，有大人也有孩子。字幕讲数字化：唱腔光碟和电子档案、国家「十五五」规划里的数字非遗。
 //   Z4 片名：一句收尾，片名落在静处（版式同 A3），然后暗回片头第 0 帧那一片黑（末帧 = 第 0 帧，tools/check.mjs 守着）。
 // 段内时间基准：const SEQ = seqById('Z'), T = shotStarts(SEQ)；子镜用 tau - T.<镜号> 换算。
 // 待机的小动作（灯焰、呼吸、看戏人轻轻晃）按 ctx.t 走，段内接缝不跳。
@@ -34,10 +34,8 @@ function drawZ1(c, ctx, u) {
   const tau = lerp(23, 14, ramp(u, 2.2, 11.0, EASE.draw));
   const screenK = 1 - 0.88 * ramp(u, 6.5, 12.0, EASE.sine);
   drawTown(c, ctx, cam, { dusk: 1, screenK, tau, snow: 1, labels: 0 });
-  caption(c, tx('Z1', 'a'), win(u, 1.4, 5.6, 0.45));
-  caption(c, tx('Z1', 'b'), win(u, 5.9, 9.0, 0.45));
-  caption(c, tx('Z1', 'c'), win(u, 9.3, 12.75, 0.45));
-  label(c, tx('Z1', 'cSrc'), CX, 1046, { size: 17, color: rgba(C.bone, 0.55), align: 'center', alpha: win(u, 9.6, 12.75, 0.45) });
+  caption(c, tx('Z1', 'a'), win(u, 1.4, 12.2, 0.45));
+  label(c, tx('Z1', 'src'), CX, 1046, { size: 17, color: rgba(C.bone, 0.55), align: 'center', alpha: win(u, 1.8, 12.2, 0.45) });
   // R4c 暗尽了接这里：先从黑里亮出来；末尾再暗下去，后台那盏灯接着亮
   shade(c, Math.max(1 - ramp(u, 0, 1.3, EASE.sine), ramp(u, 12.2, 13, EASE.sine)));
 }
@@ -81,9 +79,8 @@ function drawZ2(c, ctx, u) {
   const grips = [0, 1].map(i => mix3(Po.hands[i], Py.hands[i], give));
   rod3(c, V, A.neck, grips[0]); rod3(c, V, A.handFront, grips[1]); rod3(c, V, A.handBack, grips[1]);
   Po.drawHands(); Py.drawHands();
-  caption(c, tx('Z2', 'a'), win(u, 0.8, 4.6, 0.4));
-  caption(c, tx('Z2', 'b'), win(u, 4.9, 8.3, 0.4));
-  caption(c, tx('Z2', 'c'), win(u, 8.6, 12.1, 0.4));
+  caption(c, tx('Z2', 'b'), win(u, 0.8, 6.6, 0.4));
+  caption(c, tx('Z2', 'c'), win(u, 6.9, 12.1, 0.4));
   label(c, tx('Z2', 'src'), CX, 1046, { size: 17, color: rgba(C.bone, 0.55), align: 'center', alpha: win(u, 1.2, 12.1, 0.4) });
   // 推进亮里：最后半秒换成幕前那块布（Z3 第一帧：灯照透的布，武生还没站上来）
   const f = flame(ctx.t);
@@ -123,9 +120,9 @@ function z3Stage(c, ctx, u) {
 function drawZ3(c, ctx, u) {
   z3Stage(c, ctx, u);
   audience(c, ctx.t, u);
-  // 四句（依次换下去）：传习所和新戏 → 录像、光碟（数字化） → 整理和电子档案 → 国家「十五五」规划里的数字非遗。每句的停留由 plan.js 的 hold 拉够
-  const Z3W = [[2.2, 4.4], [4.6, 6.6], [6.8, 8.8], [9.0, 10.85]];
-  ['a', 'b', 'c', 'd'].forEach((k, i) => text(c, tx('Z3', k), 150, 170, { size: 34, color: C.ink, tracking: 0.03, alpha: win(u, Z3W[i][0], Z3W[i][1], 0.4) }));
+  // 两句（依次换下去）：光碟、整理、电子档案（数字化） → 国家「十五五」规划里的数字非遗。每句的停留由 plan.js 的 hold 拉够
+  const Z3W = [[2.2, 6.4], [6.6, 10.85]];
+  ['a', 'd'].forEach((k, i) => text(c, tx('Z3', k), 150, 170, { size: 34, color: C.ink, tracking: 0.03, alpha: win(u, Z3W[i][0], Z3W[i][1], 0.4) }));
   label(c, tx('Z3', 'src'), 152, 214, { size: 17, color: rgba(C.ink, 0.6), alpha: win(u, 2.6, 10.85, 0.45) });
 }
 
