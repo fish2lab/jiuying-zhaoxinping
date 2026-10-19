@@ -111,18 +111,6 @@ export const INSTR = {
     const buf = made(ac, 'rod', 0.15, (d, sr) => modal(d, sr, [[1650, 1, 0.05], [4500, 0.3, 0.02]], { click: 0.4, clickF: 5000, seed: 11 }));
     play(ac, buf, t, gainNode(ac, 0.25 * (p.g || 1), out)); return 0.15;
   },
-  // 按键：片头声明卡逐字打出来时，一个字一下。键帽的几阶塑料振型加一下尖的敲击，8 毫秒后键程到底再闷一下；
-  // p.v 是 0–3 四把键（音高差一点、左右摆一点），'space' 是空格，低、闷
-  key(ac, out, t, p) {
-    const v = p.v ?? 0, sp = v === 'space', f = sp ? 1 : 1 + 0.06 * (v - 1.5);
-    const buf = made(ac, 'key' + v, 0.14, (d, sr) => {
-      modal(d, sr, sp ? [[170, 1, 0.07], [420, 0.5, 0.04], [1250, 0.25, 0.02]] : [[540 * f, 0.5, 0.03], [1900 * f, 0.7, 0.022], [3300 * f, 0.3, 0.012]], { click: 0.6, clickF: sp ? 2000 : 4200, seed: 60 + (sp ? 9 : v) });
-      const o = Math.floor(0.008 * sr), e = modal(new Float32Array(d.length - o), sr, [[sp ? 120 : 260 * f, 0.5, 0.025]], { click: 0.25, clickF: 1500, seed: 70 + (sp ? 9 : v) });
-      for (let i = 0; i < e.length; i++) d[o + i] += e[i];
-      let pk = 0; for (const x of d) pk = Math.max(pk, Math.abs(x)); for (let i = 0; i < d.length; i++) d[i] /= pk;
-    });
-    play(ac, buf, t, filt(ac, 'lowpass', 7000, 0.7, pan(ac, sp ? 0 : 0.06 * (v - 1.5), gainNode(ac, 0.2 * (p.g || 1), out)))); return 0.14;
-  },
   // 箱：木箱扣上、木格放下，闷的一下
   box(ac, out, t, p) {
     const buf = made(ac, 'box', 0.4, (d, sr) => modal(d, sr, [[165, 1, 0.14], [380, 0.5, 0.08], [640, 0.25, 0.05]], { click: 0.5, clickF: 1200, seed: 13 }));
