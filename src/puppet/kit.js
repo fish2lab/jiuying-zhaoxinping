@@ -212,10 +212,12 @@ const INK = C.black;
 
 // 一片皮先在一张草稿层上按 source-over 画好（底色 → 各区染色盖上去 → 墨线边 → 皮纹 → 外轮廓 → 刀口 → 墨线），
 // 再整片 multiply 到透过率层上：同一片皮上的几种颜色是并排染的，不互相乘；两片皮叠在一起才相乘（光穿过两层皮）。
-let SCR = null;
+// 草稿层按目标画布的尺寸各留一张，不借更大的那张：同一时刻的帧不能因为先画过别的镜头（草稿层被撑大、换了绘制后端）而差几个像素
+const SCR = new Map();
 function scratch(w, h) {
-  if (!SCR || SCR.cv.width < w || SCR.cv.height < h) SCR = layer(Math.max(w, SCR ? SCR.cv.width : 0), Math.max(h, SCR ? SCR.cv.height : 0));
-  return SCR.c;
+  const k = w + 'x' + h;
+  if (!SCR.has(k)) SCR.set(k, layer(w, h));
+  return SCR.get(k).c;
 }
 export function drawPiece(g, p, tone, pat) {
   const m = g.getTransform(), [x0, y0, x1, y1] = p.box;

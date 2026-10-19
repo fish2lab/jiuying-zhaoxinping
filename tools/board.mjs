@@ -4,14 +4,14 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { openFilm, ROOT } from './browser.mjs';
-import { SEQS, ROUNDS, CUTS, shotStatus } from '../src/plan.js';
+import { SEQS, ROUNDS, CUTS, shotStatus, realDur, toReal, shotById } from '../src/plan.js';
 
 const doc = resolve(ROOT, '叙事与分镜.md'), dir = resolve(ROOT, 'docs/board'); mkdirSync(dir, { recursive: true });
 const { page, info, close } = await openFilm('cut=full');
 const at = Object.fromEntries(info.shots.map(s => [s.id, s]));
 const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 const esc = s => String(s || '').replace(/\|/g, '｜').replace(/\n/g, ' ');
-const pocDur = SEQS.reduce((a, seq) => a + seq.shots.filter(s => shotStatus(seq, s) === 'poc').reduce((x, y) => x + y.dur, 0), 0);
+const pocDur = SEQS.reduce((a, seq) => a + seq.shots.filter(s => shotStatus(seq, s) === 'poc').reduce((x, y) => x + realDur(y), 0), 0);
 const done = SEQS.map(seq => { const k = seq.shots.filter(s => shotStatus(seq, s) === 'poc').length; return k ? `${seq.id}（${k}/${seq.shots.length}）` : null; }).filter(Boolean);
 let md = `全片 ${mmss(info.DUR)}，${info.shots.length} 镜；已施工 ${done.join('、')} 段，POC 版 ${mmss(pocDur)} 秒。表由 \`npm run board\` 从 \`src/plan.js\` 生成，改表请改那份文件。\n\n`;
 for (const seq of SEQS) {
@@ -24,20 +24,21 @@ for (const seq of SEQS) {
   for (const s of seq.shots) {
     const a = at[s.id]; let pic = esc(s.picture);
     if (shotStatus(seq, s) === 'poc') {
-      const url = await page.evaluate(t => __film.frame(t, 0.25, 'image/jpeg', 0.82), a.start + s.dur * 0.62);
+      const url = await page.evaluate(t => __film.frame(t, 0.25, 'image/jpeg', 0.82), a.start + a.dur * 0.62);
       writeFileSync(resolve(dir, `${s.id}.jpg`), Buffer.from(url.split(',')[1], 'base64'));
       pic = `![${s.id}](docs/board/${s.id}.jpg)<br>${pic}`;
     }
     const words = Object.values(s.text || {}).map(esc).join('<br>');
-    md += `| ${s.id} | ${mmss(a.start)}，${s.dur}s | ${esc(s.beat)} | ${pic} | ${esc(s.sound)} | ${words} |\n`;
+    md += `| ${s.id} | ${mmss(a.start)}，${+a.dur.toFixed(1)}s | ${esc(s.beat)} | ${pic} | ${esc(s.sound)} | ${words} |\n`;
   }
   md += '\n';
 }
 await close();
-// 关键帧（POC 版时刻），文档开头和「2001」一节引用
-const KEYS = { title: 17.6, rod: 5.93, cursor: 6.4, map: 40.1, card: 88.6, orbit: 177.0 };
+// 关键帧，文档开头和「2001」一节引用：[镜号, 镜内设计秒]，按 hold 换成真实秒
+const KEYS = { title: ['A3', 2.6], rod: ['A0', 5.93], cursor: ['A1', 0.4], map: ['S1', 1.1], card: ['S5', 10.6], orbit: ['P1', 2.0] };
 const P = await openFilm('cut=poc'); mkdirSync(resolve(ROOT, 'docs/key'), { recursive: true });
-for (const [k, t] of Object.entries(KEYS)) writeFileSync(resolve(ROOT, `docs/key/${k}.jpg`), Buffer.from((await P.page.evaluate(tt => __film.frame(tt, 0.5, 'image/jpeg', 0.86), t)).split(',')[1], 'base64'));
+const keyAt = ([id, d]) => P.info.shots.find(s => s.id === id).start + toReal(shotById(id), d);
+for (const [k, t] of Object.entries(KEYS).map(([k, v]) => [k, keyAt(v)])) writeFileSync(resolve(ROOT, `docs/key/${k}.jpg`), Buffer.from((await P.page.evaluate(tt => __film.frame(tt, 0.5, 'image/jpeg', 0.86), t)).split(',')[1], 'base64'));
 await P.close();
 const src = readFileSync(doc, 'utf8'), A = '<!-- board:start -->', B = '<!-- board:end -->';
 writeFileSync(doc, src.slice(0, src.indexOf(A) + A.length) + '\n' + md + src.slice(src.indexOf(B)));

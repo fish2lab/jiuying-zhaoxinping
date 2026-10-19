@@ -196,7 +196,12 @@ function drawR4a(c, ctx, u) {
   const inK = ramp(u, 0.6, 1.6, EASE.settle), outK = ramp(u, 13.0, 13.9, EASE.lift);
   finger(c, [pt[0] + COLW * 0.42 + 300 * (1 - inK) + 300 * outK, pt[1] + 6 + 260 * (1 - inK) + 260 * outK], 1);
   c.restore();
-  // 剧目：左边暗处，一本一行
+  // 剧目：左边暗处，先出一行标题，再一本一行
+  const ha = win(u, 5.7, 13.7, 0.5);
+  if (ha > 0) {
+    text(c, tx('R4a', 'h'), 116, 236, { size: 34, color: rgba(C.lamp, 0.95), alpha: ha, tracking: 0.12 });
+    c.save(); c.globalAlpha = ha * 0.5; c.fillStyle = C.lamp; c.fillRect(116, 258, 300 * ramp(u, 5.7, 6.5, EASE.draw), 2); c.restore();
+  }
   const names = tx('R4a', 'b').split('　').filter(Boolean);
   names.forEach((n, i) => {
     const t0 = 6.2 + i * 0.6, a = win(u, t0, 13.7, 0.5);
