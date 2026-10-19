@@ -3,10 +3,13 @@
 //      窗一扇扇灭了，台口那块布也暗下去（R1d 那一段时间倒着走）。字幕讲观众流失、艺人老了。
 //   Z2 交到下一双手里：幕后，一双手把三根签递给另一双手；接过签的那一刻，布上的影人动一下。字幕讲保护：
 //      接班、录像、整理影卷、新成员、进课堂。末尾镜头推过布到幕前。
-//   Z3 又有人来看：幕前的亮子重新亮起来，布前的暗处一个个冒出看戏人的剪影，有大人也有孩子。字幕讲传习所和新编戏、录像光碟和电子档案（数字化）、国家「十五五」规划里的数字非遗。
-//   Z4 片名：一句收尾，片名落在静处（版式同 A3），然后暗回片头第 0 帧那一片黑（末帧 = 第 0 帧，tools/check.mjs 守着）。
+//   Z3 新屏：幕前的亮子重新亮起来，武生落回布上；整块亮子缩成画面正中一块大窗，接着演大屏皮影戏。大窗背后两侧是一面
+//      设备墙（平板、手机、笔记本、显示器），每块屏里演一段小戏，随传送带往右走，走到大窗边上虚掉、隐没在它后面。
+//      字幕两句：老戏数字化，国家「十五五」规划里的数字非遗。
+//   Z4 片名：大窗放大回满屏的亮子，回到片头那个机位；一句收尾，片名落在静处（版式同 A3），然后暗回片头第 0 帧那一片黑
+//      （末帧 = 第 0 帧，tools/check.mjs 守着）。
 // 段内时间基准：const SEQ = seqById('Z'), T = shotStarts(SEQ)；子镜用 tau - T.<镜号> 换算。
-// 待机的小动作（灯焰、呼吸、看戏人轻轻晃）按 ctx.t 走，段内接缝不跳。
+// 待机的小动作（灯焰、呼吸、大窗里的一轮轮戏、传送带和屏里的小戏）按 ctx.t 走，段内接缝不跳。
 import { clamp, lerp, ramp, win, EASE, hash } from '../engine/time.js';
 import { C, W, H, CX, rgba } from '../engine/tokens.js';
 import { text, label, overlay } from '../engine/paint.js';
@@ -17,6 +20,7 @@ import { backstage, performer, rod3 } from '../art/backstage.js';
 import { drawTown } from '../art/R1-iso.js';
 import { caption } from '../art/bench.js';
 import { seqById, shotStarts, shotById } from '../plan.js';
+import { winRect, bigWindow, wall, cycle, LIANG, POINT, KICK, ANTIC } from '../art/Z-screens.js';
 
 const SEQ = seqById('Z'), T = shotStarts(SEQ);
 const tx = (shot, key) => shotById(shot).text[key];
@@ -90,56 +94,55 @@ function drawZ2(c, ctx, u) {
   overlay(c, ctx, g => cloth(g, LAMP.x + f.dx, LAMP.y + f.dy, f.k, [0, 0, W, H], { spread: 1.15 }), { alpha: ramp(u, Z2_PUSH_AT + 1.25, Z2_PUSH_AT + 1.85, EASE.sine) });
 }
 
-// ---------- Z3 又有人来看 ----------
-// 片头那块布：武生从灯那边落回布上（影子由大而虚变小变实，和 Y1 退场反着来），三根签插上来。
-// 布前的暗处一个个冒出看戏人的剪影：后排高、前排矮，几个小的是孩子。剪影只有暗色，不上彩。
-const HEADS = (() => {
-  const out = [];
-  for (let i = 0; i < 13; i++) {
-    const kid = [2, 5, 6, 9, 11].includes(i), row = i % 2;
-    out.push({ x: 70 + i * 148 + 30 * (hash(i, 7) - 0.5), r: kid ? 30 : 40 + 6 * hash(i, 8), y: H + (kid ? 30 : 6) + row * 34, at: 1.2 + 0.32 * ((i * 5) % 13), ph: hash(i, 9) * 6.28 });
-  }
-  return out.sort((a, b) => a.y - b.y);
-})();
-function audience(c, t, u, a = 1) {
-  for (const h of HEADS) {
-    const up = ramp(u, h.at, h.at + 0.9, EASE.settle) * a; if (up <= 0) continue;
-    const sw = 2.2 * Math.sin(t * 0.8 + h.ph), y = h.y + (1 - up) * 160, x = h.x + sw;
-    c.save(); c.globalAlpha = 0.94 * clamp(up * 1.4);
-    c.fillStyle = C.ink;
-    c.beginPath(); c.ellipse(x, y - h.r * 1.95, h.r * 0.82, h.r, 0, 0, Math.PI * 2); c.fill();          // 头
-    c.beginPath(); c.roundRect(x - h.r * 1.7, y - h.r * 1.1, h.r * 3.4, h.r * 2.4, h.r * 0.9); c.fill();   // 肩
-    c.restore();
-  }
+// ---------- Z3 新屏 ----------
+// 接 Z2 末帧那一片亮：武生从灯那边落回布上（影子由大而虚变小变实，和 Y1 退场反着来），三根签插上来。
+// 然后整块亮子缩成画面正中一块大窗（src/art/Z-screens.js 的 WIN，约占画面三分之一），里面接着演：武生一轮轮亮相、
+// 指、踢腿（按 ctx.t 循环，不受字幕 hold 放慢）。大窗缩进去的时候，背后两侧的设备墙露出来——平板、手机、笔记本、
+// 显示器立在三条传送带上往右走，每块屏里演一段不同的小戏；走到大窗边上虚掉、淡掉，隐没在大窗后面。
+// 字幕两句写在大窗上方，不压窗。看戏人的剪影拿掉了：布缩成窗以后，窗外是暗的，暗色剪影站不住。
+const Z3_IN = [0.4, 2.4], Z3_SHRINK = [2.7, 4.7];
+const Z3W = { a: [4.5, 7.5], d: [7.8, 10.8] };
+// 大窗里武生的一轮戏：亮相 → 收 → 指 → 收 → 踢腿 → 收，12 秒一轮
+const BIG = { P: 12, K: [[0, {}], [0.05, {}], [0.13, LIANG, EASE.settle], [0.28, LIANG, EASE.linear], [0.38, {}, EASE.draw], [0.43, {}],
+  [0.5, POINT, EASE.enter], [0.62, POINT, EASE.linear], [0.7, {}, EASE.draw], [0.75, {}], [0.79, ANTIC, EASE.sine], [0.83, KICK, EASE.enter],
+  [0.89, KICK, EASE.linear], [0.97, {}, EASE.settle], [1, {}]] };
+// env：这一轮戏压上去多少（0 是片头那个站姿）
+function bigPose(t, env) {
+  if (env <= 0) return POSE_STAND;
+  const p = cycle(t, BIG.P, POSE_STAND, BIG.K, 'big'), out = { ...POSE_STAND };
+  for (const k of Object.keys(p)) out[k] = lerp(POSE_STAND[k] || 0, p[k], env);
+  return out;
 }
-const Z3_IN = [0.4, 2.4];
-function z3Stage(c, ctx, u) {
+function z3Stage(c, ctx, u, pose) {
   const inn = ramp(u, Z3_IN[0], Z3_IN[1], EASE.settle), rods = ramp(u, Z3_IN[1] - 0.5, Z3_IN[1] + 0.5, EASE.enter);
-  const r = stage(c, ctx, { d: 0.62 * (1 - inn), alpha: clamp(inn * 1.6) });
+  const r = stage(c, ctx, { pose, d: 0.62 * (1 - inn), alpha: clamp(inn * 1.6) });
   if (rods <= 0) return;
   const off = 520 * (1 - rods);
   for (const key of ['neck', 'handFront', 'handBack']) { const top = project(r.anchors[key], r.m, r.L); rod(c, [top[0], top[1] + off], [ROD_FOOT[key][0], ROD_FOOT[key][1] + off]); }
 }
 function drawZ3(c, ctx, u) {
-  z3Stage(c, ctx, u);
-  audience(c, ctx.t, u);
-  // 四句（依次换下去）：传习所和新戏 → 录像、光碟（数字化） → 整理和电子档案 → 国家「十五五」规划里的数字非遗。每句的停留由 plan.js 的 hold 拉够
-  const Z3W = [[2.2, 4.4], [4.6, 6.6], [6.8, 8.8], [9.0, 10.85]];
-  ['a', 'b', 'c', 'd'].forEach((k, i) => text(c, tx('Z3', k), 150, 170, { size: 34, color: C.ink, tracking: 0.03, alpha: win(u, Z3W[i][0], Z3W[i][1], 0.4) }));
-  label(c, tx('Z3', 'src'), 152, 214, { size: 17, color: rgba(C.ink, 0.6), alpha: win(u, 2.6, 10.85, 0.45) });
+  const k = ramp(u, Z3_SHRINK[0], Z3_SHRINK[1], EASE.draw), R = winRect(k), pose = bigPose(ctx.t, ramp(u, 3.2, 4.8, EASE.sine));
+  if (k > 0) wall(c, ctx, R, ramp(u, 3.0, 4.7, EASE.sine));
+  bigWindow(c, ctx, R, k, g => z3Stage(g, ctx, u, pose));
+  // 两句（依次换下去）写在大窗上方居中：数字化的老戏 → 国家「十五五」规划里的数字非遗。每句的停留由 plan.js 的 hold 拉够
+  for (const key of ['a', 'd']) text(c, tx('Z3', key), CX, 158, { size: 34, color: C.bone, align: 'center', tracking: 0.03, alpha: win(u, Z3W[key][0], Z3W[key][1], 0.4) });
+  label(c, tx('Z3', 'src'), CX, 202, { size: 17, color: rgba(C.bone, 0.55), align: 'center', alpha: win(u, Z3W.a[0] + 0.4, Z3W.d[1], 0.45) });
 }
 
 // ---------- Z4 片名 ----------
-// 回到片头那个机位（武生站在亮子右侧、灯在它身后），看戏人还坐着。一句收尾，片名落在静处（版式同 A3），然后暗回第 0 帧那片黑。
+// 大窗放大回满屏的亮子，设备墙被它盖过去；武生收回片头那个站姿，回到片头那个机位（灯在它身后）。
+// 一句收尾，片名落在静处（版式同 A3），然后暗回第 0 帧那片黑。
+const Z4_GROW = [0.2, 2.2];
 function drawZ4(c, ctx, u) {
   const D = SEQ.shots.find(s => s.id === 'Z4').dur;
-  stage(c, ctx, { rods: { neck: 1, handFront: 1, handBack: 1 } });
-  audience(c, ctx.t, 99);
-  text(c, tx('Z4', 'a'), 150, 770, { size: 40, color: C.ink, tracking: 0.04, p: ramp(u, 0.3, 2.6, EASE.linear) });
-  const inn = ramp(u, 2.4, 3.8, EASE.sine);
+  const k = 1 - ramp(u, Z4_GROW[0], Z4_GROW[1], EASE.draw), R = winRect(k), pose = bigPose(ctx.t, 1 - ramp(u, 0, 2.0, EASE.sine));
+  if (k > 0) wall(c, ctx, R, 1 - ramp(u, 0.6, 2.0, EASE.sine));
+  bigWindow(c, ctx, R, k, g => stage(g, ctx, { pose, rods: { neck: 1, handFront: 1, handBack: 1 } }));
+  text(c, tx('Z4', 'a'), 150, 770, { size: 40, color: C.ink, tracking: 0.04, p: ramp(u, 2.5, 4.8, EASE.linear) });
+  const inn = ramp(u, 4.6, 6.0, EASE.sine);
   if (inn > 0) {
-    text(c, tx('Z4', 'end'), 150, 470, { size: 104, color: C.ink, tracking: 0.08, alpha: inn, p: ramp(u, 2.4, 3.6, EASE.linear) });
-    text(c, tx('Z4', 'endSub'), 154, 548, { size: 42, color: C.inkSoft, tracking: 0.14, alpha: inn * ramp(u, 3.2, 4.4, EASE.sine) });
+    text(c, tx('Z4', 'end'), 150, 470, { size: 104, color: C.ink, tracking: 0.08, alpha: inn, p: ramp(u, 4.6, 5.8, EASE.linear) });
+    text(c, tx('Z4', 'endSub'), 154, 548, { size: 42, color: C.inkSoft, tracking: 0.14, alpha: inn * ramp(u, 5.4, 6.6, EASE.sine) });
   }
   const bk = ramp(u, D - 1.6, D - 1 / 30, EASE.sine);                     // 末帧 = 第 0 帧：整幅回到纯黑
   if (bk > 0) { c.fillStyle = bk >= 0.999 ? '#000' : rgba('#000', bk); c.fillRect(0, 0, W, H); }
