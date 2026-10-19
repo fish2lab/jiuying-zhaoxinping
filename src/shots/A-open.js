@@ -5,7 +5,7 @@
 // 切点两边的几何（位置、转角、放大）由 tools/check.mjs 比数验收；A2 末帧和 A3 首帧都是 stage() 的静止站姿。
 import { clamp, lerp, ramp, win, EASE } from '../engine/time.js';
 import { C, W, H, rgba } from '../engine/tokens.js';
-import { text, label, layer } from '../engine/paint.js';
+import { text, label, layer, measure } from '../engine/paint.js';
 import { cloth, flame, optics } from '../engine/light.js';
 import { stage, rod, LAMP, STAND, ROD_FOOT, POSE_STAND, dropArm } from '../art/stage.js';
 import { solve, drawPuppet, rodAnchors } from '../puppet/wusheng.js';
@@ -132,19 +132,26 @@ function lcdScreen(c, ctx, st, B, o = {}) {
   // 5. 一点光晕：小图平滑放大叠上去
   c.globalCompositeOperation = 'lighter'; c.globalAlpha = alpha * 0.4; c.drawImage(bufs.small.cv, 0, 0, cols, rows, 0, 0, cols * Bp, rows * Bp);
   c.restore();
-  if (q) {
-    text(c, q.str, q.x, q.y, { size: 64, color: C.bone, tracking: 0.08, p: q.p, alpha: alpha * q.a });
-    if (q.cursor) { c.fillStyle = rgba(C.bone, alpha * q.a); c.fillRect(q.cx, q.y - 58, 6, 70); }
-  }
+  if (q) typed(c, q, alpha);
+}
+// 全片第一句字幕：两行，逐字打出来，光标跟在最后一个字后面。按字宽量，不按字数估，免得出画
+const Q_X = 1120, Q_Y = 520, Q_LH = 92, Q_SIZE = 64, Q_TR = 0.08;
+function typed(c, q, alpha) {
+  const L = [tx('A1', 'q'), tx('A1', 'q2')].map(s => [...s]), n = L[0].length + L[1].length, shown = q.p * n;
+  let cx = Q_X, cy = Q_Y;
+  L.forEach((chars, i) => {
+    const before = i ? L[0].length : 0, p = Math.max(0, Math.min(1, (shown - before) / chars.length)), y = Q_Y + i * Q_LH;
+    if (p > 0) text(c, chars.join(''), Q_X, y, { size: Q_SIZE, color: C.bone, tracking: Q_TR, p, alpha: alpha * q.a });
+    if (shown > before || i === 0) { const k = Math.ceil(p * chars.length); cx = Q_X + (k ? measure(c, chars.slice(0, k).join(''), Q_SIZE, 'kai', Q_TR) + Q_SIZE * Q_TR : 0); cy = y; }
+  });
+  if (q.cursor) { c.fillStyle = rgba(C.bone, alpha * q.a); c.fillRect(cx + 4, cy - 58, 6, 70); }
 }
 
 // ---------- A1 液晶屏：硬切，影人在屏上漂 ----------
 function drawA1(c, ctx, u) {                       // u 是距切点的设计秒
   const B = lerp(13, 7, ramp(u, 0, A1_D, EASE.settle));
-  const str = tx('A1', 'q'), p = ramp(u, 1.1, 2.6, EASE.linear), blink = ((u - 2.6) % 1.0) < 0.5 || u < 2.6;
-  // 光标停在最后一个字后面（字距 0.08em，64px 文楷，按字数估宽即可，问号也算一个字）
-  const n = [...str].length, cx = 1120 + Math.ceil(p * n) * 64 * 1.08 + 6;
-  lcdScreen(c, ctx, onScreen(CUT + u), B, { text: { str, x: 1120, y: 560, p, a: 1, cursor: blink, cx } });
+  const p = ramp(u, 1.1, 2.6, EASE.linear), blink = ((u - 2.6) % 1.0) < 0.5 || u < 2.6;
+  lcdScreen(c, ctx, onScreen(CUT + u), B, { text: { p, a: 1, cursor: blink } });
 }
 
 // ---------- A2 屏退成布：像素变细，影人转正落回站位，蓝黑退成被灯照透的布，三根签插回手里 ----------
@@ -152,7 +159,7 @@ const RODS_IN = 4.0;                               // 签插回手里（梆子�
 function drawA2(c, ctx, u) {                       // u 是 A2 镜内的设计秒
   const st = onScreen(CUT + A1_D + u), B = lerp(7, 1, ramp(u, 0.2, 2.8, EASE.draw));
   const toCloth = ramp(u, 2.6, 4.0, EASE.sine), qa = 1 - ramp(u, 0, 0.6, EASE.sine);
-  if (toCloth < 1) lcdScreen(c, ctx, st, B, { text: qa > 0 ? { str: tx('A1', 'q'), x: 1120, y: 560, p: 1, a: qa, cursor: false } : null });
+  if (toCloth < 1) lcdScreen(c, ctx, st, B, { text: qa > 0 ? { p: 1, a: qa, cursor: false } : null });
   if (toCloth > 0) {
     c.save(); c.globalAlpha = toCloth;
     const ri = ramp(u, 3.0, RODS_IN, EASE.enter), off = 520 * (1 - ri);

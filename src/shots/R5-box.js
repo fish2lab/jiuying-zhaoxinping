@@ -1,14 +1,13 @@
-// 七 · 箱（R5a–R5d）：头和身子分开放，换着搭。
+// 四 · 箱（R5a、R5b）：头和身子分开放，换着搭。
 //
-// R5a 影箱：一只轴测（正交）的木箱摆进立体空间（src/engine/space.js 的 view），箱盖真铰链、会掀开。
+// R5a 影箱：R3b 留下一块亮着的空布，布前摆进一只轴测（正交）的木箱（src/engine/space.js 的 view），箱盖真铰链、会掀开。
 //          箱内两格：左格平叠三副没装头的影身，右格平摆十二个头茬。箱外一张桌子，桌上躺着一副没头的身子。
 //          一只手从右格捏起武生那颗盔，放到桌上那副身子的脖子上。手在箱子的同一个空间里，会随透视走。
-// R5b 四类角：生、旦、净、丑依次走上同一块布，站定亮相，名字挂在各自身侧。
-// R5c 一路刀法：128 颗同一张脸、同一套刀口的头茬，一张接一张从右往左过（每秒六颗），右上角计数到 128，
-//          最后一颗是武生的盔，接 R5d。
-// R5d 收：最后一颗头落回武生的脖子上，三根签淡入——接片头抛起来的那根。
+// R5b 四类角：生、旦、净、丑依次走上同一块布，站定亮相，名字挂在各自身侧。末尾旦净丑退下，生走到布当中，
+//          接 P1 正对着亮子的那一帧。
+// 原来的 R5c「一路刀法」（64 颗头茬）和 R5d「收」，2026-10-19 撤掉。
 //
-// 四类角和那一批头在 src/puppet/roles.js。布上的影人画进透过率层再投到布上（同 stage.js）；
+// 四类角在 src/puppet/roles.js。布上的影人画进透过率层再投到布上（同 stage.js）；
 // 箱里的影人是平放的皮，也画进同一张透过率层，再用 onPlane 贴到箱底的水平面上（同一套光学，不是平贴在黑底上）。
 import { lerp, ramp, win, clamp, EASE } from '../engine/time.js';
 import { C, W, H, CX, rgba, mixHex } from '../engine/tokens.js';
@@ -19,10 +18,10 @@ import { box, lamp, caption, LINE } from '../art/bench.js';
 import { LAMP, POSE_STAND, rod } from '../art/stage.js';
 import { ROLES, ROLE_ORDER, SHENG, DAN, CHOU, solveT, drawT, placePose, neckOf, familyTable } from '../puppet/roles.js';
 import { rodAnchors } from '../puppet/wusheng.js';
-import { shotStarts, seqById } from '../plan.js';
+import { shotStarts, seqById, shotById } from '../plan.js';
 
 const SEQ = seqById('R5'), T = shotStarts(SEQ);
-const tx = (shot, key) => SEQ.shots.find(s => s.id === shot).text[key];
+const tx = (shot, key) => shotById(shot).text[key];
 const S = (pts, step = 5) => spline(pts, step, true);
 
 // 把几层影人画进同一张透过率层，再投到布上。passes: {T, pose, only, orn, alpha}
@@ -73,8 +72,8 @@ function litTop(c, V, x0, x1, y, z0, z1, alpha, k) {
 function drawBox(c, V, k, f) {
   const { x0, x1, z0, z1, h, t, div } = BX;
   poly3(c, V, [[x0, FL, z0], [x1, FL, z0], [x1, FL, z1], [x0, FL, z1]]);
-  c.fillStyle = mixHex(C.night, C.hideThick, 0.44); c.fill();
-  litTop(c, V, x0, x1, FL, z0, z1, 1, k * f.k);
+  c.save(); c.globalAlpha = k; c.fillStyle = mixHex(C.night, C.hideThick, 0.44); c.fill(); c.restore();   // 箱底跟着箱子一起淡入淡出
+  litTop(c, V, x0, x1, FL, z0, z1, k, k * f.k);
   woodBox(c, V, [x0, 0, z0], [x1, h, z0 + t], k);          // 后壁
   woodBox(c, V, [x0, 0, z0], [x0 + t, h, z1], k);          // 左壁
   woodBox(c, V, [x1 - t, 0, z0], [x1, h, z1], k);          // 右壁
@@ -136,8 +135,10 @@ const BODY_PILE = [[SHENG, -470, -20, -0.20, 4], [DAN, -370, 40, 0.02, 34], [CHO
 
 function drawR5a(c, ctx, u) {
   const V = view(CAM_A), f = flame(ctx.t);
-  const loom = ramp(u, 0.1, 1.3, EASE.sine);
-  cloth(c, LAMP.x + f.dx, LAMP.y + f.dy, 0.9 * f.k * loom, [0, 0, W, H], { spread: 1.35 });
+  // 箱子在布前淡入，末尾 0.8 秒再淡出，把空布交给 R5b 的四类角
+  const loom = ramp(u, 0.1, 1.3, EASE.sine) * (1 - ramp(u, 10.0, 10.95, EASE.sine)), settle = ramp(u, 0, 1.6, EASE.sine), toB = ramp(u, 9.6, 11, EASE.sine);
+  // 布接着 R3b 那块亮着的空布（stage() 的亮度和铺开），换成箱子这一镜的光，末尾再换成 R5b 的
+  cloth(c, LAMP.x + f.dx, LAMP.y + f.dy, lerp(lerp(1, 0.9, settle), 0.86, toB) * f.k, [0, 0, W, H], { spread: lerp(lerp(1.15, 1.35, settle), 1.5, toB) });
   lamp(c, V, ctx.t, loom, loom, LAMP3);
 
   drawBox(c, V, loom, f);
@@ -162,7 +163,7 @@ function drawR5a(c, ctx, u) {
 
   // 桌面、桌腿
   woodBox(c, V, [TX.x0, TX.top - TX.t, TX.z0], [TX.x1, TX.top, TX.z1], loom);
-  litTop(c, V, TX.x0, TX.x1, TX.top, TX.z0, TX.z1, 1, loom * f.k);
+  litTop(c, V, TX.x0, TX.x1, TX.top, TX.z0, TX.z1, loom, loom * f.k);
   for (const [lx, lz] of [[TX.x0 + 44, TX.z0 + 44], [TX.x1 - 44, TX.z0 + 44], [TX.x0 + 44, TX.z1 - 44], [TX.x1 - 44, TX.z1 - 44]])
     woodBox(c, V, [lx - 16, TX.top - 440, lz - 16], [lx + 16, TX.top - TX.t, lz + 16], loom);
 
@@ -216,89 +217,46 @@ const POSE_B = {
   jing: { ...POSE_STAND, legFront: 0.32, legBack: -0.28, armFrontU: 0.86, armFrontF: 0.72 },
   chou: { ...POSE_STAND, chest: -0.05, armFrontU: 0.72, armFrontF: 1.05 },
 };
+// 末尾（设计秒 12.8 起）：旦净丑往灯那边退，影子涨大发虚散掉（和 Y1 武生下场一个法子）；生一步步走到布当中，
+// 停在 P1 正对亮子那一帧里影子落的地方（P1_SHENG），P1 从这里绕到后台。
+const EXIT = [12.8, 14.4], P1_SHENG = { x: 910, s: 0.56 };
 function drawR5b(c, ctx, u) {
   const f = flame(ctx.t);
   cloth(c, LAMP.x + f.dx, LAMP.y + f.dy, 0.86 * f.k, [0, 0, W, H], { spread: 1.5 });
-  const passes = [];
+  const stay = [], go = [], ex = ramp(u, EXIT[0], EXIT[1], EASE.draw), walkC = ramp(u, EXIT[0] + 0.1, EXIT[1], EASE.settle);
   ROLE_ORDER.forEach((role, i) => {
     const t0 = SHOW[i], w = ramp(u, t0, t0 + WALK, EASE.settle);
     if (w <= 0) return;
-    const walk = 1 - w, ph = u * 9 + i * 1.7;
-    const x = lerp(SLOT[i] + 820, SLOT[i], w);
-    const bob = walk > 0 ? Math.sin(ph) * 9 * walk : 0;
+    const walk = 1 - w, ph = u * 9 + i * 1.7, center = role === 'sheng' ? walkC : 0;
+    const x = lerp(lerp(SLOT[i] + 820, SLOT[i], w), P1_SHENG.x, center);
+    const step = walk + (center > 0 && center < 1 ? Math.sin(Math.PI * center) : 0);
+    const bob = step > 0 ? Math.sin(ph) * 9 * Math.min(1, step) : 0;
     const a = { ...POSE_B[role] };
-    if (walk > 0) { a.legFront = (a.legFront || 0) + 0.5 * Math.sin(ph) * walk; a.legBack = (a.legBack || 0) - 0.5 * Math.sin(ph) * walk; }
+    if (step > 0) { const q = Math.min(1, step); a.legFront = (a.legFront || 0) + 0.5 * Math.sin(ph) * q; a.legBack = (a.legBack || 0) - 0.5 * Math.sin(ph) * q; }
     a.chest = (a.chest || 0) + 0.012 * Math.sin(ctx.t * 0.9 + i * 1.7);
-    passes.push({ T: ROLES[role], pose: { x, y: FEET + bob, s: SCALE_B[role], a }, alpha: clamp(ramp(u, t0, t0 + 0.3, EASE.sine)) });
+    const q = { T: ROLES[role], pose: { x, y: FEET + bob, s: SCALE_B[role], a }, alpha: clamp(ramp(u, t0, t0 + 0.3, EASE.sine)) };
+    (role === 'sheng' ? stay : go).push(q);
   });
-  lit(c, ctx, passes);
-  // 名字挂在各自影人身侧
+  lit(c, ctx, go.map(q => ({ ...q, alpha: q.alpha * (1 - ramp(u, EXIT[0] + 0.5, EXIT[1], EASE.sine)) })), { d: 0.62 * ex, alpha: clamp(1.03 - 0.25 * ex) });
+  lit(c, ctx, stay);
+  // 名字挂在各自影人身侧，退场时一起收
   ROLE_ORDER.forEach((role, i) => {
     const t0 = SHOW[i], w = ramp(u, t0, t0 + WALK, EASE.settle);
     if (w <= 0) return;
     const x = lerp(SLOT[i] + 820, SLOT[i], w);
-    text(c, ROLE_CH[role], x + 96, FEET - 300, { size: 56, color: C.ink, alpha: ramp(u, t0 + 0.9, t0 + 1.5, EASE.sine) });
+    text(c, ROLE_CH[role], x + 96, FEET - 300, { size: 56, color: C.ink, alpha: ramp(u, t0 + 0.9, t0 + 1.5, EASE.sine) * (1 - ramp(u, EXIT[0] - 0.4, EXIT[0] + 0.3, EASE.sine)) });
   });
-  text(c, tx('R5b', 'a'), CX, 946, { size: 34, color: C.ink, align: 'center', tracking: 0.06, alpha: win(u, 11.0, 12.7, 0.5) });
-  text(c, tx('R5b', 'b'), CX, 1004, { size: 30, color: rgba(C.ink, 0.82), align: 'center', tracking: 0.02, alpha: win(u, 11.0, 12.7, 0.5) });
+  text(c, tx('R5b', 'a'), CX, 946, { size: 34, color: C.ink, align: 'center', tracking: 0.06, alpha: win(u, 10.4, 12.7, 0.5) });
+  text(c, tx('R5b', 'b'), CX, 1004, { size: 30, color: rgba(C.ink, 0.82), align: 'center', tracking: 0.02, alpha: win(u, 10.4, 12.7, 0.5) });
 }
+// P1 起手要接的那一帧
+export const r5bEnd = (c, ctx) => drawR5b(c, ctx, EXIT[1] + 0.2);
+export const R5B_SHENG = { x: P1_SHENG.x, y: 884, s: P1_SHENG.s };
 
-// ---------- R5c 一路刀法 ----------
-// 64 颗、每秒八颗，8 秒正好走完（R5c 在 plan.js 里就是 8 秒，所以这一镜不缩放时间，是照新时长重排的）。
-// 每颗在屏上活 LIFE 秒，所以同时有四十来颗在屏上：密，但近处那颗还看得清。
-const RATE = 8, N_HEAD = 64, LAST = N_HEAD - 1, LIFE = 5.7, SPAN = LIFE - 0.15;
-function drawR5c(c, ctx, u) {
-  const f = flame(ctx.t);
-  cloth(c, CX, 470, 0.86 * f.k, [0, 0, W, H], { spread: 1.35 });
-  const nf = u * RATE;
-  const j = Math.min(LAST, Math.floor(nf + 1e-6));
-  const clear = 1 - ramp(u, LAST / RATE - 0.35, LAST / RATE + 0.25, EASE.sine);   // 最后一颗上来时，前面那些让开
-  const passes = [];
-  for (let k = j; k >= Math.max(0, j - 8); k--) {
-    const age = nf - k;
-    if (age < 0 || age > LIFE) continue;
-    const x = k < LAST ? lerp(2460, -680, clamp(age / SPAN)) : lerp(2460, CX + 40, EASE.settle(clamp(age / 0.85)));
-    const a = clamp(Math.min(age * 3, (LIFE - age) * 3, 1)) * (k < LAST ? clear : 1);
-    passes.push({ ...headAt(familyTable(Math.round(k * 127 / LAST)), [x, 770], 1.75), alpha: a });   // 64 颗走完一族 128 颗的五种帽，最后一颗是武生的盔
-  }
-  lit(c, ctx, passes);
-  // 右上角计数
-  const n = Math.min(N_HEAD, j + 1);
-  label(c, String(n), W - 74, 108, { size: 52, color: C.ink, align: 'right' });
-  label(c, `/ ${N_HEAD}`, W - 74, 148, { size: 24, color: rgba(C.ink, 0.6), align: 'right' });
-  text(c, tx('R5c', 'a'), CX, 985, { size: 40, color: C.ink, align: 'center', tracking: 0.05, alpha: win(u, 2.2, 7.7, 0.5) });
-}
-
-// ---------- R5d 收 ----------
-function drawR5d(c, ctx, u) {
-  const f = flame(ctx.t);
-  cloth(c, LAMP.x + f.dx, LAMP.y + f.dy, 0.95 * f.k, [0, 0, W, H], { spread: 1.35 });
-  const s = 0.74, x = 976, feet = 1014, neck = neckOf(SHENG);
-  const appear = ramp(u, 0.05, 0.9, EASE.sine);
-  const drop = ramp(u, 0.45, 1.35, EASE.enter);
-  const nx = x + neck[0] * s, ny = feet + neck[1] * s;
-  const passes = [
-    { T: SHENG, pose: { x, y: feet, s, a: POSE_STAND }, only: 'body', alpha: appear },
-    headAt(SHENG, [nx, ny - 430 * (1 - drop)], s),
-  ];
-  lit(c, ctx, passes);
-  const fl = win(u, 1.32, 1.8, 0.14, EASE.sine);       // 落定的一下
-  if (fl > 0) { c.save(); c.globalCompositeOperation = 'lighter'; lampGlow(c, nx, ny - 40, 240, 0.5 * fl, { tight: 0.6 }); c.restore(); }
-  const rk = ramp(u, 3.2, 4.6, EASE.sine);             // 三根签淡入，接片头抛起来的那根
-  if (rk > 0) {
-    const M = solveT(SHENG, { x, y: feet, s, a: POSE_STAND });
-    const A = rodAnchors(M), foot = { neck: [nx - 8, 1492], handFront: [nx - 62, 1562], handBack: [nx + 58, 1522] };
-    for (const key of ['neck', 'handFront', 'handBack']) rod(c, A[key], foot[key], { alpha: rk });
-  }
-}
-
-// 重排后每镜都短了（R5a 11→8、R5b 13→9、R5d 8→4），下面四个函数里的秒数还是按设计时长写的，
-// 所以在入口把镜内秒还原成设计秒：动画快慢不变、只是被压缩，末帧仍是设计末帧，不会半路截断。
-// R5c 例外：它从 128 颗改成 64 颗、每秒八颗，本来就是照 8 秒重排的，不缩放。
-const K = { R5a: 11 / 8, R5b: 13 / 9, R5d: 8 / 4 };
+// 下面两个函数里的秒数按设计时长（R5a 11、R5b 14.6）写，入口把镜内秒还原成设计秒：
+// 动画快慢不变、只是被压缩，末帧仍是设计末帧，不会半路截断。
+const K = { R5a: 11 / 8, R5b: 14.6 / 11 };
 export function drawR5(c, tau, ctx) {
   if (tau < T.R5b) return drawR5a(c, ctx, (tau - T.R5a) * K.R5a);
-  if (tau < T.R5c) return drawR5b(c, ctx, (tau - T.R5b) * K.R5b);
-  if (tau < T.R5d) return drawR5c(c, ctx, tau - T.R5c);
-  return drawR5d(c, ctx, (tau - T.R5d) * K.R5d);
+  return drawR5b(c, ctx, (tau - T.R5b) * K.R5b);
 }

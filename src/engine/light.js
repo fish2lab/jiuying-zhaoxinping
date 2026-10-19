@@ -102,6 +102,9 @@ export class Projector {
       A.setTransform(m, 0, 0, m, Lx * (1 - m) + ox, Ly * (1 - m) + oy);
       A.drawImage(src, 0, 0);
     }
+    // 8 位通道的舍入：n 次各加 round(255/n)，全透的地方只到 252 上下，整幅会被乘暗一两个百分点。差的那几级补回来
+    const lost = 255 - n * Math.round(255 / n);
+    if (lost > 0) { A.setTransform(1, 0, 0, 1, 0, 0); A.globalAlpha = 1; A.fillStyle = `rgb(${lost},${lost},${lost})`; A.fillRect(0, 0, this.pw, this.ph); }
     c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'multiply'; c.globalAlpha = alpha;
     c.drawImage(this.A.cv, 0, 0); c.restore();
   }

@@ -1,23 +1,26 @@
-// 四 · 皮（R2）：一张驴皮走完七道工序
+// 三 · 皮（R2a）：一张驴皮走完七道工序
 //
-// R2a（36s，一个不切的长镜头）：选皮 → 制皮 → 画稿 → 镂刻 → 涂彩 → 熨平 → 缀结合成。
+// R2a（设计 36 秒，一个不切的长镜头）：选皮 → 制皮 → 画稿 → 镂刻 → 涂彩 → 熨平 → 缀结合成。
 // 暗屋里一副木绷架正对镜头，皮用绳绷在框上，灯在皮后面：厚皮深褐几乎不透，刮薄后透出琥珀色。
-// 右侧一直挂着读数：工序 n/7、刀口计数、皮厚。七道工序的名称与顺序照镜头表
-// （《人民日报》2023 引望奎艺人张淑荣），字幕逐字用 text.s1–s7。
-//
-// R2b（10s）：同一块皮刻两遍并排对着灯。左边望奎（刀大、孔少、留皮多），右边南方一派（细密成花）。
-// 不评优劣。
-import { clamp, lerp, ramp, win, EASE } from '../engine/time.js';
+// 右侧一直挂着读数：工序 n/7、刀口计数、皮厚。七道工序的名称与顺序照《人民日报》2023 引望奎皮影雕刻艺人张淑荣，
+// 字幕逐字用 text.s1–s7。
+// 接口：开头接 R1f 的织纹——推得很近的、被灯照亮的那一片亮退下去，镜头从皮的纤维里往后拉出整副绷架；
+// 结尾接 R3a——镜头推进框里，让绷架上那个影人落到 R3a 亮子上同一个站位、同一个大小，再化成整块亮子。
+// 原来的 R2b「望奎的刀法」（两块样片并排）只有参考海报一个出处，2026-10-19 撤掉，刀法的事并进镂刻那一句。
+import { clamp, lerp, ramp, win, logLerp, EASE } from '../engine/time.js';
 import { C, W, rgba, mixHex } from '../engine/tokens.js';
 import { text, label } from '../engine/paint.js';
-import { shotStarts, seqById } from '../plan.js';
-import { SHEET, LIGHT, FRAME, hideCraft, roomSpill, backlight, stretcher, laces, knots, joints, rodEnds, holeCenter, NCUT, cutStyle, NHOLES } from '../art/R2-hide.js';
+import { shotStarts, seqById, shotById } from '../plan.js';
+import { SHEET, LIGHT, FRAME, PUPPET, ROOTX, hideCraft, roomSpill, backlight, stretcher, laces, knots, joints, rodEnds, holeCenter, NCUT } from '../art/R2-hide.js';
 import { knife, scraper, pen, brush, iron, needle } from '../art/R2-tools.js';
 import { LINE, LINE_SOFT, caption } from '../art/bench.js';
 import { flame } from '../engine/light.js';
+import { overlay } from '../engine/paint.js';
+import { STAND } from '../art/stage.js';
+import { r3aStart } from './R3-rods.js';
 
 const SEQ = seqById('R2'), T = shotStarts(SEQ);
-const tx = (shot, key) => SEQ.shots.find(s => s.id === shot).text[key];
+const tx = (shot, key) => shotById(shot).text[key];
 
 // ---------- 七道工序的时间表（段内秒） ----------
 const STEP = [
@@ -50,26 +53,35 @@ function hideState(tau) {
 function readout(c, tau, st) {
   const a = ramp(tau, 0.5, 1.5, EASE.sine); if (a <= 0) return;
   const { n, name } = process(tau), N = NCUT(), cnt = Math.round(st.holeP), gx = FRAME.x + FRAME.w + 92;
-  c.save(); c.globalAlpha = a; c.strokeStyle = LINE_SOFT(1.4); c.lineWidth = 1;
+  c.save(); c.globalAlpha *= a; c.strokeStyle = LINE_SOFT(1.4); c.lineWidth = 1;
   c.beginPath(); c.moveTo(gx - 28, 130); c.lineTo(gx - 28, 470); c.stroke(); c.restore();
   label(c, '工序', gx, 156, { size: 20, color: C.boneSoft, alpha: a });
   label(c, `${n}/7`, gx - 4, 232, { size: 64, color: C.lamp, alpha: a });
   text(c, name, gx, 290, { size: 34, color: C.bone, alpha: a, tracking: 0.06 });
-  c.save(); c.globalAlpha = a;
+  c.save(); c.globalAlpha *= a;
   for (let i = 0; i < 7; i++) { c.fillStyle = i < n ? C.lamp : LINE(1); c.fillRect(gx + i * 30, 322, 22, i < n ? 3 : 1); }
   c.restore();
   label(c, '刀口', gx, 384, { size: 20, color: C.boneSoft, alpha: a });
   label(c, `${String(cnt).padStart(2, '0')}/${N}`, gx + 70, 384, { size: 20, color: cnt >= N ? C.lamp : C.bone, alpha: a });
   label(c, '皮厚', gx, 434, { size: 20, color: C.boneSoft, alpha: a });
   const w = 150 * (1 - 0.72 * st.thin);
-  c.save(); c.globalAlpha = a; c.strokeStyle = LINE(1.4); c.lineWidth = 1; c.strokeRect(gx + 70.5, 422.5, 150, 10);
+  c.save(); c.globalAlpha *= a; c.strokeStyle = LINE(1.4); c.lineWidth = 1; c.strokeRect(gx + 70.5, 422.5, 150, 10);
   c.fillStyle = mixHex(C.hideThick, C.lamp, st.thin); c.fillRect(gx + 72, 424, w - 3, 7); c.restore();
 }
 
 // ---------- R2a ----------
-function drawR2a(c, tau, t) {
+// tau 是设计秒；real 是镜内实际秒（开头拉镜、结尾推镜按实际秒走，和设计秒的压缩无关）
+// 结尾推镜：绷架上那个影人（根在 ROOTX, PUPPET.y，比例 PUPPET.s）推到 R3a 的站位（STAND）上
+const ZEND = STAND.s / PUPPET.s;
+function drawR2a(c, tau, t, real, ctx) {
   c.fillStyle = C.night; c.fillRect(0, 0, W, 1080);
   const st = hideState(tau), p = process(tau), f = flame(t);
+  // 开头：从皮的纤维里往后拉（2.8 倍 → 1 倍，围着灯在皮上的那一点）；结尾：推到 R3a 的站位
+  const zin = ramp(real, 0, 2.0, EASE.settle), zout = ramp(real, END_R - 2.0, END_R - 0.4, EASE.draw);
+  const k0 = logLerp(2.8, 1, zin), k1 = logLerp(1, ZEND, zout);
+  c.save();
+  if (zin < 1) { c.translate(LIGHT.x, LIGHT.y); c.scale(k0, k0); c.translate(-LIGHT.x, -LIGHT.y); }
+  if (zout > 0) { c.translate(lerp(ROOTX, STAND.x, zout), lerp(PUPPET.y, STAND.y, zout)); c.scale(k1, k1); c.translate(-ROOTX, -PUPPET.y); }
   roomSpill(c, LIGHT.x, LIGHT.y, 1000, 0.2 * st.k * f.k);
   backlight(c, st.cut * f.k);
   stretcher(c, 1);
@@ -78,9 +90,20 @@ function drawR2a(c, tau, t) {
   knots(c, st.knots);
   tool(c, tau, st, p.n);
   rodsIn(c, tau);
+  c.restore();
+  const hud = 1 - zout;
+  c.save(); c.globalAlpha = hud;
   readout(c, tau, st);
   caption(c, tx('R2a', 's' + p.n), win(tau, STEP[p.n - 1][0] + 0.15, STEP[p.n - 1][1] - 0.15, 0.4));
+  label(c, tx('R2a', 'src'), W - 120, 1062, { size: 15, color: rgba(C.bone, 0.4), align: 'right', alpha: ramp(tau, 2.0, 3.0, EASE.sine) });
+  c.restore();
+  // R1f 推到织纹那一片亮：开头 0.8 秒退下去
+  const glow = 1 - ramp(real, 0, 0.8, EASE.sine);
+  if (glow > 0) { c.fillStyle = rgba(C.cloth, glow); c.fillRect(0, 0, W, 1080); }
+  // 结尾化成 R3a 的第一帧：整块亮子上同一个影人
+  overlay(c, ctx, g => r3aStart(g, ctx), { alpha: ramp(real, END_R - 0.75, END_R - 0.05, EASE.sine) });
 }
+const END_R = 25;
 
 // 每道工序里动的那把家伙。a 是柄的朝向
 function tool(c, tau, st, n) {
@@ -128,31 +151,9 @@ function rodsIn(c, tau) {
   c.restore();
 }
 
-// ---------- R2b：两种刀法 ----------
-function drawR2b(c, u, t) {
-  c.fillStyle = C.night; c.fillRect(0, 0, W, 1080);
-  const enter = ramp(u, 0.15, 1.4, EASE.enter), f = flame(t);
-  const LO = [270, 200], RO = [1130, 200], cx = [LO[0] + 260, RO[0] + 260];
-  roomSpill(c, cx[0], 460, 620, 0.16 * f.k); roomSpill(c, cx[1], 460, 620, 0.16 * f.k);
-  const wc = ramp(u, 1.6, 3.4, EASE.draw), sc = ramp(u, 1.9, 4.9, EASE.draw);
-  cutStyle(c, 'wang', [lerp(LO[0] - 60, LO[0], enter), LO[1]], 1, { carve: wc, alpha: enter });
-  cutStyle(c, 'south', [lerp(RO[0] + 60, RO[0], enter), RO[1]], 1, { carve: sc, alpha: enter });
-  const la = ramp(u, 0.6, 1.6, EASE.sine);
-  text(c, '望奎', cx[0], 196, { size: 34, color: C.bone, align: 'center', alpha: la, tracking: 0.1 });
-  text(c, '南方一派', cx[1], 196, { size: 34, color: C.bone, align: 'center', alpha: la, tracking: 0.1 });
-  label(c, `刀口 ${Math.round(wc * NHOLES.wang)}`, cx[0], 742, { size: 20, color: C.boneSoft, align: 'center', alpha: la });
-  label(c, `刀口 ${Math.round(sc * NHOLES.south)}`, cx[1], 742, { size: 20, color: C.boneSoft, align: 'center', alpha: la });
-  c.save(); c.globalAlpha = la; c.strokeStyle = LINE_SOFT(1.4); c.lineWidth = 1; c.beginPath(); c.moveTo(W / 2, 220); c.lineTo(W / 2, 720); c.stroke(); c.restore();
-  caption(c, tx('R2b', 'a'), win(u, 1.2, 9.8, 0.4));
-  label(c, tx('R2b', 'note'), W - 120, 1058, { size: 15, color: rgba(C.bone, 0.4), align: 'right', alpha: ramp(u, 4.5, 5.6, EASE.sine) });
-}
-
-// 重排后每镜都短了，下面两个函数里的秒数还是按设计时长（R2a 36、R2b 10）写的，
-// 所以在入口把段内秒还原成设计秒：动画快慢不变、只是被压缩，末帧仍是设计末帧，不会半路截断。
+// 七道工序按设计秒（36）写，前 24 秒实际秒里走完（每实际秒 1.5 设计秒），最后 1 秒停在缀结合成上推镜、化进 R3a。
 // 只缩放动画用的时间，ctx.t（全片时间，灯焰、呼吸）不动。
-const K_A = 36 / 18, K_B = 10 / 6;
 export function drawR2(c, tau, ctx) {
-  const t = ctx?.t ?? tau;
-  if (tau < T.R2b) return drawR2a(c, tau * K_A, t);
-  return drawR2b(c, (tau - T.R2b) * K_B, t);
+  const t = ctx?.t ?? tau, real = tau - T.R2a;
+  return drawR2a(c, Math.min(36, real * 1.5), t, real, ctx);
 }

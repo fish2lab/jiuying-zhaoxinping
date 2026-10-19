@@ -1,4 +1,4 @@
-// 四 · 皮（R2）的画具：一张背光的皮、皮上的画稿 / 镂空 / 色彩、拼起来的影人，以及 R2b 的两块刀法样片。
+// 三 · 皮（R2）的画具：一张背光的皮、皮上的画稿 / 镂空 / 色彩、拼起来的影人。（R2b 的两块刀法样片 2026-10-19 随镜撤掉，见 git 历史。）
 //
 // 光和 A 段、P 段一路：灯在皮后面。皮是一层挡光的膜铺在被照透的亮子上——
 // 刮薄一点膜就淡一点，刻掉一块灯就直接过来。皮上的东西按施工顺序叠：
@@ -12,7 +12,6 @@ import { C, rgba, mixHex } from '../engine/tokens.js';
 import { layer, reset, spline, polyPath, apply } from '../engine/paint.js';
 import { PARTS, FACE, solve, rodAnchors } from '../puppet/wusheng.js';
 import { POSE_STAND } from '../art/stage.js';
-import { inside, cloudCurl, crescent } from '../puppet/carve.js';
 import { LINE, LINE_SOFT } from './bench.js';
 
 // 亮子在画面里的位置：一块竖着的皮，灯在皮后面偏左上
@@ -325,62 +324,3 @@ export function joints() {
   return out;
 }
 export function rodEnds() { return rodAnchors(PM); }
-
-// ---------- R2b 的两块刀法样片 ----------
-// 同一块皮（影人的前胸那块）刻两遍，并排对着灯。皮是染过色的透明皮，孔里直接是灯光。
-//   望奎：几刀大的，弯月、云头、三角，刀口利落，大片的皮留着；
-//   南方一派：细密的一片花，小孔一个挨一个，中间只隔一线皮。
-const PLATE = (() => {
-  const src = PARTS.chest.poly;
-  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-  for (const [x, y] of src) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-  const kx = 340 / (x1 - x0), ky = 440 / (y1 - y0), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-  return src.map(([x, y]) => [260 + (x - cx) * kx, 260 + (y - cy) * ky]);
-})();
-const PLATEPATH = polyPath(PLATE);
-const dseg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1, u = clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2); return Math.hypot(p[0] - a[0] - u * dx, p[1] - a[1] - u * dy); };
-const fits = (h, m) => h.every(p => inside(PLATE, p[0], p[1]) && PLATE.every((q, i) => dseg(p, q, PLATE[(i + 1) % PLATE.length]) >= m));
-// 四角星：钱纹那种，四个尖、腰很细
-const star = (cx, cy, r, w) => Array.from({ length: 16 }, (_, i) => { const a = (i / 16) * TAU, rr = i % 4 === 0 ? r : i % 2 ? w * 1.25 : w; return [cx + Math.cos(a) * rr, cy + Math.sin(a) * rr]; });
-const ring = (cx, cy, r, n = 12) => Array.from({ length: n }, (_, i) => [cx + r * Math.cos(i / n * TAU), cy + r * Math.sin(i / n * TAU)]);
-// 三角刀口：三条边各往里凹 bow，尖角利落
-const wedge = (P, bow) => P.flatMap((a, i) => { const b = P[(i + 1) % 3], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy); return [a, [(a[0] + b[0]) / 2 - dy / L * bow, (a[1] + b[1]) / 2 + dx / L * bow]]; });
-const WANG = (() => {
-  // 不对称地摆：右上一个大云头，左下往右上两道并行的长弯刀，左上、右下各一个三角
-  const H = [cloudCurl(300, 160, 64, -1, -2.0, 0.36)];
-  H.push(crescent(390, 530, 236, Math.PI * 1.12, Math.PI * 1.41, 32));
-  H.push(crescent(390, 530, 172, Math.PI * 1.15, Math.PI * 1.39, 22));
-  H.push(wedge([[140, 250], [212, 214], [184, 304]], -7));
-  H.push(wedge([[318, 452], [388, 398], [374, 468]], -7));
-  return H.filter(h => fits(h, 14));
-})();
-const SOUTH = (() => {
-  // 底子是钱纹网（四角星 + 圆点，星尖之间只隔一线皮），中间留一朵团花，花瓣一圈圈细刻
-  const H = [], s = 19, M = [260, 250], MR = 78, petal = (r, a, L, w) => { const o = []; for (let i = 0; i <= 10; i++) { const u = i / 10, rr = r + L * u, hw = w * Math.sin(Math.PI * u); o.push([M[0] + Math.cos(a) * rr - Math.sin(a) * hw, M[1] + Math.sin(a) * rr + Math.cos(a) * hw]); } for (let i = 9; i >= 1; i--) { const u = i / 10, rr = r + L * u, hw = w * Math.sin(Math.PI * u); o.push([M[0] + Math.cos(a) * rr + Math.sin(a) * hw, M[1] + Math.sin(a) * rr - Math.cos(a) * hw]); } return o; };
-  for (let y = 0; y < 520; y += s) for (let x = 260 % s; x < 520; x += s) {
-    if (Math.hypot(x - M[0], y - M[1]) < MR + 6) continue;
-    const a = star(x, y, 8.4, 2.4); if (fits(a, 12)) H.push(a);
-    const b = ring(x + s / 2, y + s / 2, 3.6); if (Math.hypot(x + s / 2 - M[0], y + s / 2 - M[1]) > MR + 6 && fits(b, 12)) H.push(b);
-  }
-  H.push(ring(M[0], M[1], 7));
-  for (const [r, n, L, w, off] of [[12, 8, 12, 3.4, 0], [28, 14, 14, 3.6, 0.5], [46, 20, 13, 3.4, 0], [63, 28, 11, 3, 0.5]])
-    for (let i = 0; i < n; i++) H.push(petal(r, ((i + off) / n) * TAU, L, w));
-  return H.sort((p, q) => p[0][1] - q[0][1] || p[0][0] - q[0][0]);
-})();
-export const NHOLES = { wang: WANG.length, south: SOUTH.length };
-export function cutStyle(c, which, origin, s, o = {}) {
-  const { alpha = 1, carve = 1, k = 1 } = o; if (alpha <= 0) return;
-  const holes = which === 'wang' ? WANG : SOUTH;
-  if (!PL) PL = layer(520, 520);
-  const l = PL.c; reset(l); l.clearRect(0, 0, 520, 520);
-  l.save(); l.clip(PLATEPATH);
-  l.fillStyle = transFill(l, 1, k, 260, 220, 360); l.fillRect(0, 0, 520, 520);
-  l.globalCompositeOperation = 'multiply'; l.globalAlpha = 0.6; l.drawImage(hideTex(), 140, 90, 520, 520, 0, 0, 520, 520);
-  l.globalAlpha = 0.8; l.fillStyle = C.red; l.fillRect(0, 0, 520, 520);
-  l.restore();
-  l.save(); l.globalAlpha = 0.9; l.strokeStyle = C.night; l.lineWidth = 2.4; l.lineJoin = 'round'; l.stroke(PLATEPATH); l.restore();
-  const n = holes.length, P = new Path2D();
-  for (let i = 0; i < n && carve * n - i > 0; i++) pathOf(holes[i], true, P);
-  l.fillStyle = holeFill(l, 260, 220, 380); l.fill(P);
-  c.save(); c.globalAlpha = alpha; c.translate(origin[0], origin[1]); c.scale(s, s); c.drawImage(PL.cv, 0, 0); c.restore();
-}

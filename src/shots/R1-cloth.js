@@ -1,4 +1,4 @@
-// 三 · 亮子（R1a–R1f）
+// 二 · 望奎（R1a–R1f）。S5 名录闪白，白退下去就是 R1a 的雪原线稿（本段开头 0.7 秒那层白）。
 // R1a–R1d 是一条不切的滑行镜头，在一张等轴测的线稿地图上走：雪原和两条河 → 双龙城的城墙和平房 → 城东的打麦场。
 // 走到场院天就黑了：整张图暗下去，窗子一扇扇亮，场院中间那座影戏台（R1c 立杆上梁，R1d 上顶、挂幕、绷布）的亮子亮起来，是全图最亮的东西，
 // 人从四面走过来坐下。R1f 镜头绕到布的正面推上去，直到看见经纬的织纹：灯在背面，光从线之间过来。
@@ -8,11 +8,11 @@
 import { clamp, lerp, ramp, win, EASE } from '../engine/time.js';
 import { C, H, CX, rgba } from '../engine/tokens.js';
 import { text, label } from '../engine/paint.js';
-import { shotStarts, seqById } from '../plan.js';
+import { shotStarts, seqById, shotById } from '../plan.js';
 import { drawTown, BOOTH } from '../art/R1-iso.js';
 
 const SEQ = seqById('R1'), T = shotStarts(SEQ), END = T.end;
-const tx = (shot, key) => SEQ.shots.find(s => s.id === shot).text[key];
+const tx = (shot, key) => shotById(shot).text[key];
 
 // ---------- 镜头 ----------
 // 对准点和缩放走单调三次插值（不过冲），滑行中途不停；朝向在 R1f 起手绕到布的正面。
@@ -78,17 +78,25 @@ export function drawR1(c, tau, ctx) {
   drawTown(c, ctx, cam, { tau, dusk, screenK, fine, snow: 1 - ramp(u, 2.5, 5.0, EASE.sine), labels: win(tau, 0.6, T.R1c + 1.2, 0.8) });
 
   caption(c, tx('R1a', 'cap'), win(tau, 0.8, T.R1b - 0.2, 0.5), false, 34);
-  caption(c, tx('R1b', 'cap'), win(tau, T.R1b + 0.5, T.R1c - 0.2, 0.5), false);
-  // R1d：人坐定、锣响之后才出字幕（这一句 27 字，给足 4.7 秒）
-  caption(c, tx('R1d', 'cap'), win(tau, T.R1d + 3.0, T.R1f - 0.3, 0.5), true, 28);
+  caption(c, tx('R1b', 'cap'), win(tau, T.R1b + 0.4, T.R1c - 0.2, 0.5), false);
+  caption(c, tx('R1c', 'cap'), win(tau, T.R1c + 0.4, T.R1d + 0.6, 0.5), false);
+  // R1d：天黑、人走过来坐下以后，两句五十年代的盛况
+  const a1 = win(tau, T.R1d + 2.2, T.R1d + 5.5, 0.45), a2 = win(tau, T.R1d + 5.7, T.R1f - 0.25, 0.45);
+  caption(c, tx('R1d', 'a'), a1, true, 30);
+  caption(c, tx('R1d', 'b'), a2, true, 30);
+  label(c, tx('R1d', 'src'), CX, 1046, { size: 17, color: rgba(C.bone, 0.55), align: 'center', alpha: Math.max(a1, a2) });
   if (u > 0) {
-    const aA = win(u, 1.0, 3.2, 0.5), aB = win(u, 3.4, 5.6, 0.5), sc = Math.max(aA, aB);
+    const aA = win(u, 0.7, 4.75, 0.5);
     // 布面越推越亮，字幕改成墨字压在布色上
-    const onCloth = clamp(ramp(u, 2.6, 4.0, EASE.sine));
-    if (sc > 0) { const g = c.createLinearGradient(0, 820, 0, H); g.addColorStop(0, rgba(C.clothMid, 0)); g.addColorStop(1, rgba(onCloth > 0.5 ? C.cloth : C.night, 0.72 * sc)); c.fillStyle = g; c.fillRect(0, 820, 1920, H - 820); }
+    const onCloth = clamp(ramp(u, 1.6, 2.6, EASE.sine));
+    if (aA > 0) { const g = c.createLinearGradient(0, 820, 0, H); g.addColorStop(0, rgba(C.clothMid, 0)); g.addColorStop(1, rgba(onCloth > 0.5 ? C.cloth : C.night, 0.72 * aA)); c.fillStyle = g; c.fillRect(0, 820, 1920, H - 820); }
     const col = onCloth > 0.5 ? C.ink : C.bone;
     text(c, tx('R1f', 'a'), CX, 978, { size: 40, color: col, align: 'center', tracking: 0.03, alpha: aA });
-    text(c, tx('R1f', 'b'), CX, 978, { size: 40, color: col, align: 'center', tracking: 0.03, alpha: aB });
-    label(c, tx('R1f', 'src'), CX, 1030, { size: 17, color: rgba(C.ink, 0.6), align: 'center', alpha: win(u, 4.2, 5.7, 0.5) });
+    label(c, tx('R1f', 'src'), CX, 1030, { size: 17, color: rgba(onCloth > 0.5 ? C.ink : C.bone, 0.6), align: 'center', alpha: win(u, 1.2, 4.75, 0.5) });
   }
+  // 推到最近，织纹化成一片平的布光：R2a 从这片光里退出来
+  if (u > 0) { const fl = ramp(u, 4.2, 4.97, EASE.sine); if (fl > 0) { c.fillStyle = rgba(C.cloth, fl); c.fillRect(0, 0, 1920, H); } }
+  // 名录闪白之后，白一点点退下去
+  const white = 1 - ramp(tau, 0, 0.75, EASE.sine);
+  if (white > 0) { c.fillStyle = rgba(C.bone, white); c.fillRect(0, 0, 1920, H); }
 }

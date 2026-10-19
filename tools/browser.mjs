@@ -4,7 +4,8 @@ import { serve } from './serve.mjs';
 export { ROOT } from './serve.mjs';
 export async function openFilm(query = '') {
   const { srv, port } = await serve();
-  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+  // CHROMIUM=路径：用现成的 Chromium（版本和 playwright 自带的对不上时，比如云端 /opt/pw-browsers/chromium）
+  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'], ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}) });
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));

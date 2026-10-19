@@ -1,11 +1,11 @@
-// 箱（R5）用的四类角，和 R5c「一路刀法」的一族头茬。
+// 箱（R5）用的四类角，和影箱右格里那一族头茬。
 //
 // 四类角都照望奎影人的形制刻，用同一套家什（kit.js）和同一副影身（wusheng.js 的 buildBody），换的是头茬、配色和衣形：
 //   生：武生，就是 wusheng.js 那一个（照薛丁山），阳刻空脸、帅盔、翎子；
 //   旦：照樊梨花，阳刻空脸、凤冠立三只凤头、冠下垂珠；绿袄，长裙落地，裙上两圈同心纹、裙脚一片网；
 //   净：阴刻实脸、七分像，整张红脸、刻空大眼和腮纹，满髯；腰系一条青玉带；
 //   丑：阴刻实脸，眼鼻之间刻空一块豆腐块；小毡帽，头大身矮。
-// R5 那边按表画：solveT / drawT / placePose / neckOf，以及 familyTable（第 i 颗头茬）。
+// R5 那边按表画：solveT / drawT / placePose / neckOf，以及 familyTable（第 i 颗头茬）。由来那一段（Y）借的是旦。
 import { lerp } from '../engine/time.js';
 import { C, mixHex } from '../engine/tokens.js';
 import { S, disc, makeTable, solveTable, drawTable, mapPart } from './kit.js';
@@ -88,10 +88,10 @@ export const neckOf = T => T.parts.head.pivot;
 // 头茬贴片在屏幕上的宽高（按 s 缩放），排层时用来算间距
 export const headSize = (T, s = 1) => [(T.headBox[2] - T.headBox[0]) * s, (T.headBox[3] - T.headBox[1]) * s];
 
-// ---------- R5c 的一路刀法：128 颗头 ----------
+// ---------- 一族头茬：128 颗头（原来 R5c「一路刀法」逐颗翻，现在只给 R5a 影箱右格摆十二颗）----------
 // 同一张脸（生 的阳刻空脸、同一道眉眼）、同一副刀法（额子一串珠、护耳一片网、盔顶一片圆点、团花）；
 // 只有帽子是序号 i 的连续函数：五种帽（盔、冠、巾、纱帽、罗帽）轮着来，段内帽高、帽深、团花大小连续变。
-// 第 128 颗（i=127）就是生 本人那颗帅盔，接 R5d。
+// 第 128 颗（i=127）就是生 本人那颗帅盔。
 const FAM_HATS = ['helmet', 'crown', 'scarf', 'official', 'cap'];
 const FAM_END = [25, 50, 76, 102, 127];
 const famCache = new Map();
