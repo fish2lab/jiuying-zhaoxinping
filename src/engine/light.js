@@ -70,13 +70,15 @@ function weavePattern(c) {
 export function cloth(c, lx, ly, k = 1, rect = [0, 0, W, H], o = {}) {
   const { spread = 1, weaveAlpha = 0.3 } = o;
   const [x, y, w, h] = rect, R = Math.hypot(w, h) * 0.62 * spread;
+  // 透明度都乘上外面的 globalAlpha（A2 屏退成布是整台淡入，原来这里直接改写，布一帧就全亮了）
+  const a0 = c.globalAlpha;
   c.save();
   c.fillStyle = C.night; c.fillRect(x, y, w, h);
-  c.globalAlpha = clamp(k);
+  c.globalAlpha = a0 * clamp(k);
   const g = c.createRadialGradient(lx, ly, 0, lx, ly, R);
   g.addColorStop(0, '#fbf0d6'); g.addColorStop(0.18, C.cloth); g.addColorStop(0.55, C.clothMid); g.addColorStop(1, C.clothEdge);
   c.fillStyle = g; c.fillRect(x, y, w, h);
-  c.globalAlpha = clamp(k) * weaveAlpha; c.globalCompositeOperation = 'multiply'; c.fillStyle = weavePattern(c); c.fillRect(x, y, w, h);
+  c.globalAlpha = a0 * clamp(k) * weaveAlpha; c.globalCompositeOperation = 'multiply'; c.fillStyle = weavePattern(c); c.fillRect(x, y, w, h);
   c.restore();
 }
 
@@ -105,7 +107,8 @@ export class Projector {
     // 8 位通道的舍入：n 次各加 round(255/n)，全透的地方只到 252 上下，整幅会被乘暗一两个百分点。差的那几级补回来
     const lost = 255 - n * Math.round(255 / n);
     if (lost > 0) { A.setTransform(1, 0, 0, 1, 0, 0); A.globalAlpha = 1; A.fillStyle = `rgb(${lost},${lost},${lost})`; A.fillRect(0, 0, this.pw, this.ph); }
-    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'multiply'; c.globalAlpha = alpha;
+    const a0 = c.globalAlpha;
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'multiply'; c.globalAlpha = a0 * alpha;
     c.drawImage(this.A.cv, 0, 0); c.restore();
   }
 }

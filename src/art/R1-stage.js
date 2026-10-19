@@ -1,11 +1,11 @@
-// R1 场院里的影戏台，照传统影戏台的形制搭：离地的台板、立柱、席棚顶带出檐；
+// R1 城中空场上的影戏台，照传统影戏台的形制搭：离地的台板、立柱、席棚顶带出檐；
 // 正面是台口——亮子绷在框里，框上一道镂空的花檐，两侧黑边幕把后台遮住；台内一盏灯在亮子背后；
-// 侧面是一围苇席，灯从里面照透，乐手（板鼓、四弦、大锣）的影子落在席上；台前几排长凳。
+// 侧面是一围苇席，灯从里面照透，乐手（板鼓、四弦、大锣）的影子落在席上。
 //
-// 比例：没有台口尺寸的数字，照演出照目测，拿 55 公分的影人当尺子——亮子高约两个半影人（1.4 米上下）、
-// 宽高约 2.1:1（新华网、人民网黑龙江那几张亮子正面和背面的照片）；亮子下沿齐操签人的腰（台面以上约 0.85 米）；
-// 台面离地约 0.8 米；台宽约 4.4 米、进深约 3.4 米。戏台按「1 单位 ≈ 4.8 公分」搭（亮子 62×29），
-// 场院里的小人站着 24 单位（1 单位 ≈ 7 公分）：地图上的主角放大约一倍半，台子内部（亮子、花檐、台面、乐手）彼此之间的比例是对的。
+// 尺子：一米 = 31 单位（亮子 2 米宽正好 62），整座城（R1-town.js）用同一把尺子，台子不再放大。
+// 《人民日报》2023：望奎的简装戏台 3 米见方、高 2 米、呈屋脊状；字幕照原文说「两三米高的戏台」。
+// 按这个搭：台宽 92（3.0 米）、进深 93（3.0 米）；台板离地 8（0.26 米）；檐口 75（2.4 米，台板以上 2.2 米）；屋脊 90（2.9 米）。
+// 亮子 62×29（2.0×0.94 米，宽高约 2.1:1，照新华网、人民网黑龙江那几张亮子照片），下沿离台面 27（0.87 米，齐操签人的腰）。
 //
 // 世界坐标同 R1-iso.js：y 朝上，地面 y=0，亮子朝 +z（观众在 +z）。tau 是段内秒（搭台的进度），t 是全片秒（灯焰、乐手）。
 import { clamp, lerp, ramp, EASE, TAU } from '../engine/time.js';
@@ -15,20 +15,21 @@ import { flame } from '../engine/light.js';
 import { monolith } from './R1-scenes.js';
 
 // 亮子：宽 cw、高 ch、下沿离地 y0；deep 是台的进深。BOOTH 这个名字和字段沿用旧影棚，R1-cloth.js 按它推镜头。
-export const BOOTH = { x: 720, z: 120, cw: 62, ch: 29, y0: 35, deep: 70 };
+// 台立在十字街口空场的北半边，台口朝南：台口在街口以北 6 米（R1-town.js 的 STAGE_Z）。
+export const BOOTH = { x: 0, z: -186, cw: 62, ch: 29, y0: 35, deep: 88 };
 export const CLOTH_O = [BOOTH.x - BOOTH.cw / 2, BOOTH.y0 + BOOTH.ch, BOOTH.z + 0.6];  // 布面贴图 (0,0) 的世界点
 
 const CX = BOOTH.x, ZF = BOOTH.z, HW = 46;
 const X0 = CX - HW, X1 = CX + HW;               // 台宽
 const ZB = ZF - BOOTH.deep, ZP = ZF + 5;        // 后沿、台板前沿
 const ZC = ZF + 3;                              // 前排柱子
-const PL = 17;                                  // 台面高
-const EV = 78, BEAM = 74;                       // 檐柱顶、檐枋下皮（花檐顶）
-const RIDGE = 93, ZM = (ZB + ZC) / 2;          // 屋脊高、屋脊位置
-const OVF = 8, OVB = 8, EAVE = 80;              // 前后出檐、檐口高
+const PL = 8;                                   // 台面高
+const EV = 75, BEAM = 72;                       // 檐柱顶、檐枋下皮（花檐顶）
+const RIDGE = 90, ZM = (ZB + ZC) / 2;          // 屋脊高、屋脊位置
+const OVF = 9, OVB = 9, EAVE = 77;              // 前后出檐、檐口高
 const FX = BOOTH.cw / 2 + 2.5;                  // 亮子框立柱离中线
 const SIDE_U = ZF + 1 - ZB;                     // 侧面苇席的长度
-const SLITS = [21, 51];                          // 苇席的两道接缝（从台口往后量）
+const SLITS = [27, 63];                          // 苇席的两道接缝（从台口往后量）
 
 // ---------- 小画具：面、盒子、方木 ----------
 const LIGHT = [-0.45, 0.8, -0.35];
@@ -75,34 +76,35 @@ export function pool(c, V, x, z, r, k, col = C.lamp) {
 }
 
 // ---------- 搭台的进度（段内秒）----------
-// R1c（8–12 秒）：木杆一根根立起来，横梁架上，台板从后往前铺，亮子框立在台口。
-// R1d（12 秒起）：天黑下来的同时上席棚、挂边幕、围苇席、绷布、装花檐；14.4 秒灯亮（R1-cloth.js 的 screenK）。
+// R1c（8–12 秒）：镜头沿南大街走到街口时，木杆一根根立起来，横梁架上，台板从后往前铺，亮子框立在台口。
+// R1d（12 秒起）：天黑下来的同时上席棚、挂边幕、围苇席、绷布、装花檐，14.1 秒搭完；14.4 秒灯亮（R1-cloth.js 的 screenK）。
+// 尾声 Z1 把段内秒从 25 倒回 14.4，这时台要还是搭好的：别让哪一样晚过 14.3 秒。
 // 立柱：[x, z, 高, 倒着时朝哪边（xz 平面的角度）, 起立的时刻]
 const POSTS = [
-  [X0, ZC, EV, Math.PI / 2 + 0.25, 8.3], [X1, ZC, EV, Math.PI / 2 - 0.2, 8.55],
-  [X0, ZB, EV, -Math.PI / 2 - 0.2, 8.85], [X1, ZB, EV, -Math.PI / 2 + 0.25, 9.1],
-  [X0, ZM, RIDGE, Math.PI + 0.1, 9.4], [X1, ZM, RIDGE, -0.1, 9.65],
+  [X0, ZC, EV, Math.PI / 2 + 0.25, 9.4], [X1, ZC, EV, Math.PI / 2 - 0.2, 9.6],
+  [X0, ZB, EV, -Math.PI / 2 - 0.2, 9.85], [X1, ZB, EV, -Math.PI / 2 + 0.25, 10.05],
+  [X0, ZM, RIDGE, Math.PI + 0.1, 10.3], [X1, ZM, RIDGE, -0.1, 10.5],
 ];
 const rise = (tau, t0) => ramp(tau, t0, t0 + 0.95, EASE.settle);
 const BEAMS = [                                   // [a, b, 截面, 开始]
-  [[X0 - 3, EV - 2, ZC], [X1 + 3, EV - 2, ZC], 4, 10.0],      // 前檐枋
-  [[X0 - 3, EV - 2, ZB], [X1 + 3, EV - 2, ZB], 4, 10.2],      // 后檐枋
-  [[X0, EV - 2, ZB - 2], [X0, EV - 2, ZC + 2], 3.4, 10.4],    // 两侧的枋
-  [[X1, EV - 2, ZB - 2], [X1, EV - 2, ZC + 2], 3.4, 10.55],
-  [[X0 - 7, RIDGE - 2, ZM], [X1 + 7, RIDGE - 2, ZM], 4, 10.8], // 脊檩
+  [[X0 - 3, EV - 2, ZC], [X1 + 3, EV - 2, ZC], 4, 10.75],     // 前檐枋
+  [[X0 - 3, EV - 2, ZB], [X1 + 3, EV - 2, ZB], 4, 10.95],     // 后檐枋
+  [[X0, EV - 2, ZB - 2], [X0, EV - 2, ZC + 2], 3.4, 11.1],    // 两侧的枋
+  [[X1, EV - 2, ZB - 2], [X1, EV - 2, ZC + 2], 3.4, 11.25],
+  [[X0 - 7, RIDGE - 2, ZM], [X1 + 7, RIDGE - 2, ZM], 4, 11.45], // 脊檩
 ];
 const grow = (tau, t0, d = 0.6) => ramp(tau, t0, t0 + d, EASE.draw);
 export function buildState(tau) {
   return {
-    deck: grow(tau, 10.4, 1.4),                      // 台板
-    frame: grow(tau, 11.3, 0.7),                     // 亮子框
-    rafters: grow(tau, 11.0, 1.0),                   // 椽子
-    roof: grow(tau, 12.2, 1.3),                      // 席棚顶
-    drape: grow(tau, 12.5, 1.0),                     // 前面两扇黑边幕
-    mat: grow(tau, 12.4, 1.2),                       // 侧面、后面的苇席
-    ledge: grow(tau, 12.3, 0.6),                     // 亮子下的台案挡板
+    deck: grow(tau, 10.6, 1.3),                      // 台板
+    frame: grow(tau, 11.6, 0.7),                     // 亮子框
+    rafters: grow(tau, 11.4, 0.9),                   // 椽子
+    roof: grow(tau, 12.3, 1.2),                      // 席棚顶
+    drape: grow(tau, 12.6, 1.0),                     // 前面两扇黑边幕
+    mat: grow(tau, 12.5, 1.2),                       // 侧面、后面的苇席
+    ledge: grow(tau, 12.4, 0.6),                     // 亮子下的台案挡板
     cloth: grow(tau, 12.9, 0.9),                     // 绷布
-    eave: grow(tau, 13.5, 0.7),                      // 花檐
+    eave: grow(tau, 13.4, 0.7),                      // 花檐
   };
 }
 
@@ -317,9 +319,9 @@ export function stage(c, V, pal, o) {
       // 影子：比席面暗一大截，坐着的身量（影子比人大一点，灯离得近）
       const sc = mixHex(pal.mat[0], C.night, 0.72);
       c.globalAlpha = clamp(lit * 1.4);
-      musician(c, 28, h, 31, 'drum', t, sc);
-      musician(c, 41, h, 32, 'sixian', t + 0.7, sc);
-      musician(c, 60, h, 32, 'gong', t + 1.3, sc);
+      musician(c, 33, h, 33, 'drum', t, sc);
+      musician(c, 48, h, 34, 'sixian', t + 0.7, sc);
+      musician(c, 74, h, 34, 'gong', t + 1.3, sc);
       c.restore();
       // 接缝：两条亮线
       c.save(); c.globalCompositeOperation = 'lighter';
@@ -385,13 +387,13 @@ export function stage(c, V, pal, o) {
   // ---- 外泄的光：亮子前地上一摊、整座台一团（不亮的黑板不泄光；推到布面织纹时不加）----
   if (lit > 0 && !(fine && fine.rr > 0)) {
     const f = fl * lit * (fine ? 1 - clamp(z / 27) : 1);
-    pool(c, V, CX, ZF + 70, 190, 0.85 * f);
-    pool(c, V, X1 + 30, ZF - 40, 70, 0.25 * f);
+    pool(c, V, CX, ZF + 150, 330, 0.85 * f);          // 台前一摊，盖住坐着的人（台口往前 2–8 米）
+    pool(c, V, X1 + 40, ZF - 45, 90, 0.25 * f);
     const p = V.P([CX, BOOTH.y0 + ch / 2, ZF]);
     c.save(); c.globalCompositeOperation = 'lighter';
-    const g = c.createRadialGradient(p[0], p[1], 0, p[0], p[1], 150 * z);
+    const gr = 190 * z, g = c.createRadialGradient(p[0], p[1], 0, p[0], p[1], gr);
     g.addColorStop(0, rgba(C.lampHot, 0.16 * f)); g.addColorStop(0.4, rgba(C.lampDeep, 0.10 * f)); g.addColorStop(1, rgba(C.lampDeep, 0));
-    c.fillStyle = g; c.fillRect(p[0] - 150 * z, p[1] - 150 * z, 300 * z, 300 * z); c.restore();
+    c.fillStyle = g; c.fillRect(p[0] - gr, p[1] - gr, 2 * gr, 2 * gr); c.restore();
   }
 }
 

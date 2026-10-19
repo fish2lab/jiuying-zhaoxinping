@@ -37,7 +37,7 @@ let ui = null;
 if (!bare) ui = (() => {
   const bar = document.getElementById('bar'), fmt = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
   bar.innerHTML = `<button id="pp">播放</button><span id="tm"></span><div id="track"><div id="fill"></div>${film.shots.map(s => `<i title="${s.id} ${s.beat}" style="left:${(s.start / film.DUR) * 100}%" class="${s.status}"></i>`).join('')}</div>
-    <select id="cut"><option value="poc">POC（已施工）</option><option value="full">全片动态分镜</option></select><button id="snd" class="on">声音</button><div id="shot"></div>`;
+    <select id="cut"><option value="poc">成片</option><option value="full">全片动态分镜</option></select><button id="snd" class="on">声音</button><div id="shot"></div>`;
   const $ = s => bar.querySelector(s), track = $('#track');
   $('#cut').value = film.cut; $('#cut').onchange = e => { Q.set('cut', e.target.value); Q.delete('t'); location.search = Q.toString(); };
   $('#pp').onclick = toggle; $('#snd').onclick = e => { audio.on = !audio.on; e.target.classList.toggle('on', audio.on); if (playing) audio.play(t); };

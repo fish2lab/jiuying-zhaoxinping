@@ -1,15 +1,17 @@
-// 序 · 抛签（A0–A3）
+// 序 · 抛签（Ad、A0–A3）
+// Ad 是开头的声明卡：第 0 帧纯黑，正中两行字逐字打出来（静音），淡出回到纯黑，A0 再从黑里亮起亮子。
 // 照 2001 的骨头接卫星：三根签把影人耍起来，猛一挑，影人脱签离开亮子，翻着往上飞。离布越远影子越大越虚，
 // 还没到最高点就硬切：同一个影人、同一个位置、同一个角度，成了液晶屏上一团发光的像素——布上它是影，屏上它是光。
 // 像素慢慢变细，影人在屏上转正、落回站位，屏的蓝黑退成被灯照透的布，三根签插回手里，出片名。
 // 切点两边的几何（位置、转角、放大）由 tools/check.mjs 比数验收；A2 末帧和 A3 首帧都是 stage() 的静止站姿。
 import { clamp, lerp, ramp, win, EASE } from '../engine/time.js';
 import { C, W, H, rgba } from '../engine/tokens.js';
-import { text, label, layer, measure } from '../engine/paint.js';
+import { text, label, layer, measure, reset } from '../engine/paint.js';
+import { duetLeft } from './R4-scroll.js';
 import { cloth, flame, optics } from '../engine/light.js';
 import { stage, rod, LAMP, STAND, ROD_FOOT, POSE_STAND, dropArm } from '../art/stage.js';
 import { solve, drawPuppet, rodAnchors } from '../puppet/wusheng.js';
-import { shotStarts, seqById } from '../plan.js';
+import { shotStarts, seqById, AD_KEYS } from '../plan.js';
 
 const SEQ = seqById('A'), T = shotStarts(SEQ);
 const tx = (shot, key) => SEQ.shots.find(s => s.id === shot).text[key];
@@ -90,9 +92,10 @@ function drawA0(c, ctx, tau) {                     // tau 是还原后的设计�
 
 // ---------- 液晶屏：同一个影人，画成发光的像素 ----------
 // 先把影人（按布上的放大）画进全幅离屏层，缩成 cols×rows 个像素，每个像素拆成红绿蓝三条子像素，放大回去，再压一层像素缝。
-let lcd = null;
+let lcd = null, lcdOut = null;
+const hexRGB = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 function lcdBufs(cols, rows) {
-  if (!lcd || lcd.cols < cols || lcd.rows < rows) lcd = { cols, rows, small: layer(cols, rows), sub: layer(cols * 3, rows) };
+  if (!lcd || lcd.cols < cols || lcd.rows < rows) lcd = { cols, rows, small: layer(cols, rows) };
   return lcd;
 }
 function lcdScreen(c, ctx, st, B, o = {}) {
@@ -106,29 +109,46 @@ function lcdScreen(c, ctx, st, B, o = {}) {
   c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = alpha;
   c.fillStyle = C.screen; c.fillRect(0, 0, pw, ph);
   const Bp = B * s;
-  if (B < 1.5) { c.drawImage(ctx.scratch.cv, 0, 0); c.restore(); return; }
   const cols = Math.ceil(pw / Bp), rows = Math.ceil(ph / Bp), bufs = lcdBufs(cols, rows);
   // 2. 缩成像素
   const sm = bufs.small.c; sm.setTransform(1, 0, 0, 1, 0, 0); sm.clearRect(0, 0, bufs.cols, bufs.rows); sm.imageSmoothingEnabled = true; sm.imageSmoothingQuality = 'high';
   sm.drawImage(ctx.scratch.cv, 0, 0, cols * Bp, rows * Bp, 0, 0, cols, rows);
-  const src = sm.getImageData(0, 0, cols, rows).data, sub = bufs.sub.c, img = sub.createImageData(cols * 3, rows), d = img.data;
-  // 3. 每个像素拆成三条子像素；不亮的地方也留一点背光，让整块屏的子像素纹理看得见
-  const base = [16, 18, 22];
-  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-    const i = (y * cols + x) * 4, a = src[i + 3] / 255;
-    for (let ch = 0; ch < 3; ch++) {
-      const j = (y * cols * 3 + x * 3 + ch) * 4, v = Math.min(255, base[ch] + Math.pow(src[i + ch] / 255, 0.6) * 255 * a * 1.5);
-      d[j + ch] = v; d[j + 3] = 255;
+  const src = sm.getImageData(0, 0, cols, rows).data;
+  // 3. 每个像素拆成三条子像素；不亮的地方也留一点背光，让整块屏的子像素纹理看得见。
+  // 按面积算：输出的每一列、每一行各被哪几条子像素 / 哪几行像素盖住多少，就取多少。不能用放大缩小来画——
+  // Bp/3 不是整数时最近邻会让三色条忽宽忽窄、双线性缩小会跳着取样，整屏偏色都随 B 一帧一跳（A1 末、A2 初看得见的闪）。
+  const base = [16, 18, 22], val = new Float32Array(cols * rows * 3);
+  for (let i = 0, n = cols * rows; i < n; i++) {
+    const a = src[i * 4 + 3] / 255;
+    for (let ch = 0; ch < 3; ch++) val[i * 3 + ch] = Math.min(255, base[ch] + Math.pow(src[i * 4 + ch] / 255, 0.6) * 255 * a * 1.5);
+  }
+  const sw = Bp / 3, colW = [];                       // colW[x]：[[子像素序号, 盖住的宽度], ...]
+  for (let x = 0; x < pw; x++) {
+    const l = []; for (let k = Math.floor(x / sw); k * sw < x + 1; k++) { const w = Math.min(x + 1, (k + 1) * sw) - Math.max(x, k * sw); if (w > 1e-9 && k < cols * 3) l.push([k, w]); }
+    colW.push(l);
+  }
+  const line = r => { const o = new Float32Array(pw * 3); for (let x = 0; x < pw; x++) for (const [k, w] of colW[x]) { const ch = k % 3; o[x * 3 + ch] += w * val[(r * cols + ((k - ch) / 3)) * 3 + ch]; } return o; };
+  const lines = new Map(), getLine = r => { if (!lines.has(r)) lines.set(r, line(r)); return lines.get(r); };
+  // 4. 像素缝也按面积并进来：横缝每行一条（压 0.9），竖缝每条子像素一条（压 0.7），一列 / 一行被缝盖住多少就往屏底色拉多少
+  const gh = Math.max(s, Bp * 0.14), gv = Math.max(0.6 * s, Bp * 0.07);   // 缝的下限按画布倍数算，4K 和 1080P 看着一样
+  const gapCover = (p, step, g) => { let cov = 0; for (let k = Math.floor((p - g) / step); k * step < p + 1; k++) cov += Math.max(0, Math.min(p + 1, k * step + g) - Math.max(p, k * step)); return Math.min(1, cov); };
+  const gx = Float32Array.from({ length: pw }, (_, x) => 0.7 * gapCover(x, sw, gv)), scr = hexRGB(C.screen);
+  if (!lcdOut || lcdOut.cv.width !== pw || lcdOut.cv.height !== ph) lcdOut = layer(pw, ph);
+  const img = lcdOut.c.createImageData(pw, ph), d = img.data;
+  for (let y = 0; y < ph; y++) {
+    const r0 = Math.floor(y / Bp), cut = Math.min(y + 1, (r0 + 1) * Bp) - y, L0 = getLine(Math.min(r0, rows - 1)), L1 = cut < 1 ? getLine(Math.min(r0 + 1, rows - 1)) : null;
+    const gy = 0.9 * gapCover(y, Bp, gh);
+    for (let x = 0, j = y * pw * 4; x < pw; x++, j += 4) {
+      for (let ch = 0; ch < 3; ch++) {
+        let v = L1 ? cut * L0[x * 3 + ch] + (1 - cut) * L1[x * 3 + ch] : L0[x * 3 + ch];
+        v += (scr[ch] - v) * gy; v += (scr[ch] - v) * gx[x];
+        d[j + ch] = v;
+      }
+      d[j + 3] = 255;
     }
   }
-  sub.putImageData(img, 0, 0);
-  c.imageSmoothingEnabled = false; c.drawImage(bufs.sub.cv, 0, 0, cols * 3, rows, 0, 0, cols * Bp, rows * Bp); c.imageSmoothingEnabled = true;
-  // 4. 像素缝：横缝每行一条，竖缝每条子像素一条
-  c.fillStyle = rgba(C.screen, 0.9);
-  const gh = Math.max(1, Bp * 0.14), gv = Math.max(0.6, Bp * 0.07);
-  for (let y = 0; y < rows; y++) c.fillRect(0, y * Bp, pw, gh);
-  c.fillStyle = rgba(C.screen, 0.7);
-  for (let x = 0; x < cols * 3; x++) c.fillRect(x * Bp / 3, 0, gv, ph);
+  lcdOut.c.putImageData(img, 0, 0);
+  c.drawImage(lcdOut.cv, 0, 0);
   // 5. 一点光晕：小图平滑放大叠上去
   c.globalCompositeOperation = 'lighter'; c.globalAlpha = alpha * 0.4; c.drawImage(bufs.small.cv, 0, 0, cols, rows, 0, 0, cols * Bp, rows * Bp);
   c.restore();
@@ -180,11 +200,62 @@ function drawA3(c, ctx, u) {                       // u 是 A3 镜内的设计�
   // 名录和年份不在这里报，留到尾轮 Z1 一处
 }
 
+// ---------- R4p 开场先唱几秒：武生就站在 A2 落定的位置入戏，布上淡入几面旗和左边的薛丁山，对着唱 ----------
+// 声音是《三请樊梨花》同一段录音（plan.js 的 clip，选段 R4P_FROM 秒起）。旗和薛丁山画在一张白底层上（投影是 multiply），
+// 整层虚化、multiply 到布上：进来时由虚变实，收尾时只有它们虚化隐没，武生和布不动，接片名。
+// 虚化不用 ctx.filter：缩成 1/12 再平滑放大是一张固定的「虚」图，按 b 在清楚和虚之间混，强度连续、不跳。层每帧新开（缓存的层会被浏览器换绘制后端）。
+export const R4P_FROM = 17.0;
+const R4P_D = 7.5;
+function drawR4p(c, ctx, u) {
+  const a = ramp(u, 0, 1.4, EASE.sine) * (1 - ramp(u, R4P_D - 1.8, R4P_D, EASE.sine));
+  const b = Math.max(1 - ramp(u, 0, 1.6, EASE.sine), ramp(u, R4P_D - 2.4, R4P_D - 0.4, EASE.sine));
+  const s = ctx.scale, pw = Math.round(W * s), ph = Math.round(H * s);
+  let side = { nod: 0, shake: 0 }, S = null;
+  if (a > 0) {
+    S = layer(pw, ph); const B = layer(Math.ceil(pw / 12), Math.ceil(ph / 12));
+    reset(S.c); S.c.fillStyle = '#fff'; S.c.fillRect(0, 0, pw, ph); S.c.setTransform(s, 0, 0, s, 0, 0);
+    S.c.save(); side = duetLeft(S.c, ctx, R4P_FROM + u); S.c.restore(); reset(S.c);
+    if (b > 0) {
+      reset(B.c); B.c.imageSmoothingEnabled = true; B.c.imageSmoothingQuality = 'high'; B.c.drawImage(S.cv, 0, 0, B.cv.width, B.cv.height);
+      S.c.imageSmoothingEnabled = true; S.c.imageSmoothingQuality = 'high'; S.c.globalAlpha = b; S.c.drawImage(B.cv, 0, 0, pw, ph); reset(S.c);
+    }
+  }
+  // 武生入戏：跟着板轻轻点头；薛丁山拱手一请时（选段 18.4 秒），前手抬起来回一下礼
+  const k = a, reply = win(R4P_FROM + u, 18.6, 21.4, 0.7);
+  const pose = { ...POSE_STAND, head: POSE_STAND.head - 0.05 * side.nod * k, chest: POSE_STAND.chest + 0.03 * side.shake * k,
+    armFrontU: POSE_STAND.armFrontU + 0.55 * reply, armFrontF: POSE_STAND.armFrontF - 0.25 * reply, handFront: POSE_STAND.handFront + 0.15 * reply };
+  stage(c, ctx, { pose, rods: { neck: 1, handFront: 1, handBack: 1 } });
+  if (S) { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'multiply'; c.globalAlpha = a; c.drawImage(S.cv, 0, 0); c.restore(); }
+}
+
+// ---------- Ad 声明：纯黑上两行字逐字打出来（4 秒，静音），首尾都是纯黑 ----------
+// 每个字出现的时刻是 plan.js 的 AD_KEYS。两行按打完的样子居中，字在原位一个个冒出来，
+// 细光标跟在刚打出的字后面；打完闪两下，整卡淡出。
+const AD_ROWS = [['a', 512, 40, 0.1], ['b', 582, 34, 0.06]];   // [字幕键, 基线 y, 字号, 字距]
+function drawAd(c, u) {
+  c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
+  if (u < AD_KEYS.a[0]) return;
+  const out = 1 - ramp(u, 3.68, 3.94, EASE.sine);
+  if (out <= 0) return;
+  let caret = null;
+  for (const [k, y, size, tr] of AD_ROWS) {
+    const s = tx('Ad', k), n = AD_KEYS[k].filter(at => at <= u).length;
+    if (!n) continue;
+    text(c, s, W / 2, y, { size, color: C.bone, align: 'center', tracking: tr, alpha: out, p: n / [...s].length });
+    const x0 = W / 2 - measure(c, s, size, 'kai', tr) / 2;
+    caret = [x0 + measure(c, [...s].slice(0, n).join(''), size, 'kai', tr) + 5, y, size];
+  }
+  const done = AD_KEYS.b.at(-1) + 0.12, blink = u < done || ((u - done) % 0.36) < 0.2;
+  if (caret && blink) { c.fillStyle = rgba(C.bone, 0.85 * out); c.fillRect(caret[0], caret[1] - caret[2] * 0.82, 2, caret[2] * 0.98); }
+}
+
 const K = { A0: 7 / 6, A1: A1_D / 5, A2: A2_D / 4, A3: 8 / 5 };
 export function drawA(c, tau, ctx) {
-  if (tau < T.A1) return drawA0(c, ctx, tau * K.A0);
+  if (tau < T.A0) return drawAd(c, tau);
+  if (tau < T.A1) return drawA0(c, ctx, (tau - T.A0) * K.A0);
   if (tau < T.A2) return drawA1(c, ctx, (tau - T.A1) * K.A1);
-  if (tau < T.A3) return drawA2(c, ctx, (tau - T.A2) * K.A2);
+  if (tau < T.R4p) return drawA2(c, ctx, (tau - T.A2) * K.A2);
+  if (tau < T.A3) return drawR4p(c, ctx, tau - T.R4p);
   return drawA3(c, ctx, (tau - T.A3) * K.A3);
 }
 

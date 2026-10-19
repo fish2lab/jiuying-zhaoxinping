@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "《旧影照新屏：望奎皮影非遗数字化科普》的纯代码短片。镜头表 src/plan.js 是唯一的数据源，画面只由时间决定。",
+  "description": "《旧影照新屏：望奎县皮影戏数字化科普》的纯代码短片。镜头表 src/plan.js 是唯一的数据源，画面只由时间决定。",
   "scripts": {
     "dev": "node tools/serve.mjs",
     "build": "node tools/build.mjs",

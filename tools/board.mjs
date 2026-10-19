@@ -13,7 +13,8 @@ const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2
 const esc = s => String(s || '').replace(/\|/g, '｜').replace(/\n/g, ' ');
 const pocDur = SEQS.reduce((a, seq) => a + seq.shots.filter(s => shotStatus(seq, s) === 'poc').reduce((x, y) => x + realDur(y), 0), 0);
 const done = SEQS.map(seq => { const k = seq.shots.filter(s => shotStatus(seq, s) === 'poc').length; return k ? `${seq.id}（${k}/${seq.shots.length}）` : null; }).filter(Boolean);
-let md = `全片 ${mmss(info.DUR)}，${info.shots.length} 镜；已施工 ${done.join('、')} 段，POC 版 ${mmss(pocDur)} 秒。表由 \`npm run board\` 从 \`src/plan.js\` 生成，改表请改那份文件。\n\n`;
+const allDone = SEQS.every(seq => seq.shots.every(s => shotStatus(seq, s) === 'poc'));
+let md = `全片 ${mmss(info.DUR)}，${info.shots.length} 镜；${allDone ? '全部已施工，定稿' : `已施工 ${done.join('、')} 段，已施工部分 ${mmss(pocDur)}`}。表由 \`npm run board\` 从 \`src/plan.js\` 生成，改表请改那份文件。\n\n`;
 for (const seq of SEQS) {
   const r = ROUNDS.find(x => x.id === seq.round), first = at[seq.shots[0].id];
   const rn = /^[一二三四五六七八九]$/.test(seq.round) ? `第${seq.round}轮` : seq.round;

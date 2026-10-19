@@ -70,8 +70,9 @@ const hardIn = new Set(SEQS.flatMap(q => q.shots.filter(s => s.cut === 'hard').m
 const jumps = [];
 for (let i = 1; i < A.info.shots.length; i++) {
   const s = A.info.shots[i]; if (hardIn.has(s.id)) continue;
-  const p0 = await px(A, s.start - 2 * f), p1 = await px(A, s.start - f), p2 = await px(A, s.start);
-  const base = diff(p0, p1).mean, jump = diff(p1, p2).mean;
+  // 尺子取接口前一对和后一对相邻帧里大的那个：灯焰每帧闪 1%–2%，只看前一对的话，闪动峰值碰巧落在接口上就误报
+  const p0 = await px(A, s.start - 2 * f), p1 = await px(A, s.start - f), p2 = await px(A, s.start), p3 = await px(A, s.start + f);
+  const base = Math.max(diff(p0, p1).mean, diff(p2, p3).mean), jump = diff(p1, p2).mean;
   if (jump > base * 1.6 + 3.5) jumps.push(`${A.info.shots[i - 1].id}→${s.id} ${jump.toFixed(1)}（前一对 ${base.toFixed(1)}）`);
 }
 ok(!jumps.length, `镜头接口连着拍：${A.info.shots.length - 1 - hardIn.size} 处${jumps.length ? '；跳的：' + jumps.join('，') : ''}`);
