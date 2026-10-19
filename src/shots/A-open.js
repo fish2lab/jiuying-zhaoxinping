@@ -5,7 +5,8 @@
 // 切点两边的几何（位置、转角、放大）由 tools/check.mjs 比数验收；A2 末帧和 A3 首帧都是 stage() 的静止站姿。
 import { clamp, lerp, ramp, win, EASE } from '../engine/time.js';
 import { C, W, H, rgba } from '../engine/tokens.js';
-import { text, label, layer, measure } from '../engine/paint.js';
+import { text, label, layer, measure, reset } from '../engine/paint.js';
+import { drawX } from './R4-scroll.js';
 import { cloth, flame, optics } from '../engine/light.js';
 import { stage, rod, LAMP, STAND, ROD_FOOT, POSE_STAND, dropArm } from '../art/stage.js';
 import { solve, drawPuppet, rodAnchors } from '../puppet/wusheng.js';
@@ -198,11 +199,33 @@ function drawA3(c, ctx, u) {                       // u 是 A3 镜内的设计�
   // 名录和年份不在这里报，留到尾轮 Z1 一处
 }
 
+// ---------- R4p 开场先唱几秒：A2 落定的亮子上，从虚里淡入一段《三请樊梨花》，再虚化淡出，回到同一块亮子出片名 ----------
+// 画面就是 R4c 在选段 R4P_FROM 秒起的那几秒（两人同台对唱），声音是同一段录音（plan.js 的 clip）。
+// 虚化不用 ctx.filter：缩成 1/12 再平滑放大是一张固定的「虚」图，按 b 在清楚和虚之间混，强度连续、不跳。
+export const R4P_FROM = 17.0;
+const R4P_D = 7.5;
+function drawR4p(c, ctx, u) {
+  stage(c, ctx, { rods: { neck: 1, handFront: 1, handBack: 1 } });
+  const a = ramp(u, 0, 1.4, EASE.sine) * (1 - ramp(u, R4P_D - 1.8, R4P_D, EASE.sine));
+  if (a <= 0) return;
+  const b = Math.max(1 - ramp(u, 0, 1.6, EASE.sine), ramp(u, R4P_D - 2.4, R4P_D - 0.4, EASE.sine));
+  const s = ctx.scale, pw = Math.round(W * s), ph = Math.round(H * s);
+  const S = layer(pw, ph), B = layer(Math.ceil(pw / 12), Math.ceil(ph / 12));   // 每帧新开：缓存的层会被浏览器换绘制后端，像素随先后顺序变
+  reset(S.c); S.c.fillStyle = '#000'; S.c.fillRect(0, 0, pw, ph); S.c.setTransform(s, 0, 0, s, 0, 0);
+  S.c.save(); drawX(S.c, R4P_FROM + u, ctx); S.c.restore(); reset(S.c);
+  if (b > 0) {
+    reset(B.c); B.c.imageSmoothingEnabled = true; B.c.imageSmoothingQuality = 'high'; B.c.drawImage(S.cv, 0, 0, B.cv.width, B.cv.height);
+    S.c.imageSmoothingEnabled = true; S.c.imageSmoothingQuality = 'high'; S.c.globalAlpha = b; S.c.drawImage(B.cv, 0, 0, pw, ph); reset(S.c);
+  }
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = a; c.drawImage(S.cv, 0, 0); c.restore();
+}
+
 const K = { A0: 7 / 6, A1: A1_D / 5, A2: A2_D / 4, A3: 8 / 5 };
 export function drawA(c, tau, ctx) {
   if (tau < T.A1) return drawA0(c, ctx, tau * K.A0);
   if (tau < T.A2) return drawA1(c, ctx, (tau - T.A1) * K.A1);
-  if (tau < T.A3) return drawA2(c, ctx, (tau - T.A2) * K.A2);
+  if (tau < T.R4p) return drawA2(c, ctx, (tau - T.A2) * K.A2);
+  if (tau < T.A3) return drawR4p(c, ctx, tau - T.R4p);
   return drawA3(c, ctx, (tau - T.A3) * K.A3);
 }
 
