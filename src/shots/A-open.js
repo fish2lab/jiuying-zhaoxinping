@@ -1,5 +1,5 @@
 // 序 · 抛签（Ad、A0–A3）
-// Ad 是开头的声明卡：第 0 帧纯黑，正中淡入两行小字，停稳后淡出回到纯黑，A0 再从黑里亮起亮子。
+// Ad 是开头的声明卡：第 0 帧纯黑，正中两行字逐字打出来（带打字声），淡出回到纯黑，A0 再从黑里亮起亮子。
 // 照 2001 的骨头接卫星：三根签把影人耍起来，猛一挑，影人脱签离开亮子，翻着往上飞。离布越远影子越大越虚，
 // 还没到最高点就硬切：同一个影人、同一个位置、同一个角度，成了液晶屏上一团发光的像素——布上它是影，屏上它是光。
 // 像素慢慢变细，影人在屏上转正、落回站位，屏的蓝黑退成被灯照透的布，三根签插回手里，出片名。
@@ -11,7 +11,7 @@ import { duetLeft } from './R4-scroll.js';
 import { cloth, flame, optics } from '../engine/light.js';
 import { stage, rod, LAMP, STAND, ROD_FOOT, POSE_STAND, dropArm } from '../art/stage.js';
 import { solve, drawPuppet, rodAnchors } from '../puppet/wusheng.js';
-import { shotStarts, seqById } from '../plan.js';
+import { shotStarts, seqById, AD_KEYS } from '../plan.js';
 
 const SEQ = seqById('A'), T = shotStarts(SEQ);
 const tx = (shot, key) => SEQ.shots.find(s => s.id === shot).text[key];
@@ -228,13 +228,25 @@ function drawR4p(c, ctx, u) {
   if (S) { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'multiply'; c.globalAlpha = a; c.drawImage(S.cv, 0, 0); c.restore(); }
 }
 
-// ---------- Ad 声明：纯黑上两行小字，首尾都是纯黑 ----------
+// ---------- Ad 声明：纯黑上两行字逐字打出来（2.4 秒），首尾都是纯黑 ----------
+// 每个字出现的时刻是 plan.js 的 AD_KEYS（打字声用同一张表）。两行按打完的样子居中，字在原位一个个冒出来，
+// 细光标跟在刚打出的字后面；打完闪两下，整卡淡出。
+const AD_ROWS = [['a', 512, 40, 0.1], ['b', 582, 34, 0.06]];   // [字幕键, 基线 y, 字号, 字距]
 function drawAd(c, u) {
   c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
-  const a = ramp(u, 0.5, 1.3, EASE.sine) * (1 - ramp(u, 4.5, 5.2, EASE.sine));
-  if (a <= 0) return;
-  text(c, tx('Ad', 'a'), W / 2, 512, { size: 38, color: C.bone, align: 'center', tracking: 0.12, alpha: 0.88 * a });
-  text(c, tx('Ad', 'b'), W / 2, 578, { size: 32, color: C.boneSoft, align: 'center', tracking: 0.08, alpha: a });
+  if (u < AD_KEYS.a[0]) return;
+  const out = 1 - ramp(u, 2.08, 2.34, EASE.sine);
+  if (out <= 0) return;
+  let caret = null;
+  for (const [k, y, size, tr] of AD_ROWS) {
+    const s = tx('Ad', k), n = AD_KEYS[k].filter(at => at <= u).length;
+    if (!n) continue;
+    text(c, s, W / 2, y, { size, color: C.bone, align: 'center', tracking: tr, alpha: out, p: n / [...s].length });
+    const x0 = W / 2 - measure(c, s, size, 'kai', tr) / 2;
+    caret = [x0 + measure(c, [...s].slice(0, n).join(''), size, 'kai', tr) + 5, y, size];
+  }
+  const done = AD_KEYS.b.at(-1) + 0.12, blink = u < done || ((u - done) % 0.36) < 0.2;
+  if (caret && blink) { c.fillStyle = rgba(C.bone, 0.85 * out); c.fillRect(caret[0], caret[1] - caret[2] * 0.82, 2, caret[2] * 0.98); }
 }
 
 const K = { A0: 7 / 6, A1: A1_D / 5, A2: A2_D / 4, A3: 8 / 5 };
