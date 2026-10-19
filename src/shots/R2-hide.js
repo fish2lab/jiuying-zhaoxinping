@@ -1,5 +1,6 @@
 // 三 · 皮（R2a）：一张驴皮走完七道工序
 //
+// R2t（3.4 秒）：R1f 推到织纹、亮子占满全屏时，正中出标题「望奎县皮影戏的制作工艺」，作这一大段的转场。
 // R2a（设计 36 秒，一个不切的长镜头）：选皮 → 制皮 → 画稿 → 镂刻 → 涂彩 → 熨平 → 缀结合成。
 // 暗屋里一副木绷架正对镜头，皮用绳绷在框上，灯在皮后面：厚皮深褐几乎不透，刮薄后透出琥珀色。
 // 右侧一直挂着读数：工序 n/7、刀口计数、皮厚。七道工序的名称与顺序照《人民日报》2023 引望奎皮影雕刻艺人张淑荣，
@@ -153,7 +154,15 @@ function rodsIn(c, tau) {
 
 // 七道工序按设计秒（36）写，前 24 秒实际秒里走完（每实际秒 1.5 设计秒），最后 1 秒停在缀结合成上推镜、化进 R3a。
 // 只缩放动画用的时间，ctx.t（全片时间，灯焰、呼吸）不动。
+// ---------- R2t 制作工艺：R1f 推到织纹之后满屏一片亮，正中出这一大段的标题，退掉后 R2a 再从这片亮里拉出绷架 ----------
+function drawR2t(c, u) {
+  c.fillStyle = C.cloth; c.fillRect(0, 0, W, 1080);
+  const a = ramp(u, 0.3, 1.0, EASE.sine) * (1 - ramp(u, 2.75, 3.3, EASE.sine));
+  if (a > 0) text(c, tx('R2t', 't'), W / 2, 566, { size: 72, color: C.ink, align: 'center', tracking: 0.12, alpha: a });
+}
+
 export function drawR2(c, tau, ctx) {
+  if (tau < T.R2a) return drawR2t(c, tau);
   const t = ctx?.t ?? tau, real = tau - T.R2a;
   return drawR2a(c, Math.min(36, real * 1.5), t, real, ctx);
 }
