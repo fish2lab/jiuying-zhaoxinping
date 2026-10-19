@@ -22,6 +22,7 @@
 // 音量包络写在 cue 的 env 里，单位是选段里的秒（src/engine/audio.js 的 song）。
 
 import { SONG } from './art/R4-song.js';
+import { hash } from './engine/time.js';
 
 export const ROUNDS = [
   { id: '序', name: '抛签', gloss: '影人脱签飞起，还没落地就成了屏上的像素' },
@@ -43,6 +44,16 @@ export const typeEnd = (text, k, T = TYPE) => { const [, at] = T.lines.find(l =>
 
 // 字幕的阅读速度：正文一句至少 lead + 字数 / cps 秒完整停在屏上，long 字以上的长句按 longCps（用户嫌长句停得短），出处小字按 srcCps。tools/read.mjs 逐句量。
 export const READ = { lead: 0.5, cps: 7, long: 25, longCps: 6, srcCps: 10 };
+
+// Ad 声明卡（2.4 秒）：两行逐字打出来。KEYS 是每个字（含空格）出现的设计秒，画面和打字声共用这一张表；
+// 两行各在 [起, 止] 里打完，字与字的间隔按 hash 有一点固定的快慢，听着像人在敲。
+const AD = { a: '本片未使用任何 AIGC', b: '形象，动画均由 JavaScript 代码渲染' };
+const typeAt = (s, a, b, seed) => {
+  const w = [...s].map((_, i) => 0.7 + 0.6 * hash(i, seed)), sum = w.reduce((x, y) => x + y, 0);
+  let acc = 0; return w.map(v => { const t = a + (b - a) * acc / sum; acc += v; return +t.toFixed(4); });
+};
+export const AD_KEYS = { a: typeAt(AD.a, 0.10, 0.60, 3), b: typeAt(AD.b, 0.70, 1.52, 4) };
+const adCues = () => ['a', 'b'].flatMap(k => [...AD[k]].map((ch, i) => [AD_KEYS[k][i], 'key', { v: ch === ' ' ? 'space' : Math.floor(hash(i, k === 'a' ? 5 : 6) * 4), g: 0.8 + 0.4 * hash(i, 7) }]));
 
 // S1 各地的点：亮子缩成开封那一点之后，第 first 秒起每 step 秒亮一个，共 n 个（src/art/map-S.js 的 PLACES）；筝跟着拨
 export const S1_PICK = { first: 2.7, step: 0.45, n: 10 };
@@ -92,8 +103,8 @@ export const SEQS = [
   {
     id: 'A', round: '序', title: '抛签', status: 'poc',
     shots: [
-      { id: 'Ad', dur: 5.4, beat: '声明', picture: '纯黑里正中淡入两行小字声明，停稳后淡出，回到纯黑，再亮起亮子。第 0 帧仍是纯黑。', sound: '静。',
-        text: { a: '本片未使用 AIGC', b: '全片动画均由 JavaScript 代码生成' } },
+      { id: 'Ad', dur: 2.4, beat: '声明', picture: '纯黑里正中两行字逐字打出来，光标跟着走，打完闪两下，淡出回到纯黑，再亮起亮子。第 0 帧仍是纯黑。', sound: '每打一个字一声按键，空格是一声闷一点的。',
+        text: AD, cues: adCues() },
       { id: 'A0', dur: 6, pace: 1.2, beat: '耍签、一挑', picture: '暗里亮起亮子。武生站在布上，三根签把它耍两下：前手扬起、收回、下蹲蓄力。一挑，影人脱签飞离亮子，翻着往上升；离布越远，影子越大越虚，镜头跟着上摇。还没到最高点就切。', sound: '一声大锣；一挑，带起一阵风。',
         cues: [[1.5, 'gong', { g: 1 }], [4.2, 'wind', { dur: 2, g: 0.5 }]] },
       { id: 'A1', dur: 5, pace: 1.3, cut: 'hard', beat: '影成了像素', picture: '硬切（照 2001 骨头接卫星）。同一个影人、同一个位置、同一个转角，成了液晶屏上一团发光的像素，红绿蓝三条子像素看得见。布上它是影，屏上它是光。它在蓝黑里慢下来漂着，右边分两行一个字一个字打出全片第一句字幕。', sound: '只剩大锣的余音，别的都静。',
