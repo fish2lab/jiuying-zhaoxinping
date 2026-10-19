@@ -50,9 +50,9 @@ ok(dp < 2 && dr < 0.5 && dm < 0.01, `布上的影→屏上的像素：中心差 
 // 3. 接缝：影人贴上亮子之后是静止的，片名那一镜的第一帧不能跳。
 // 灯焰是高频的：同一镜里相邻两帧的差本身就在 0.05 到 2.3 之间跳（量过），所以拿单独一对帧当尺子会碰运气。
 // 这里在片名那一镜的静止段上取一串相邻帧差，用它们的 p90 当尺子，接缝不该超过这个尺子一截。
-const g = await A.page.evaluate(async () => { const m = await import('/src/shots/A-open.js'); return m.handoff.titleAt; });
+const g = A.info.shots.find(s => s.id === 'A3').start;   // 片名那一镜的真实起点（A 段的 hold 会把它往后推）
 const f = 1 / FPS;
-const a3dur = await A.page.evaluate(async () => { const m = await import('/src/plan.js'); return m.seqById('A').shots.at(-1).dur; });
+const a3dur = A.info.shots.find(s => s.id === 'A3').dur;
 const land = diff(await px(A, g - f), await px(A, g));
 const idle = [];
 for (let i = 0; i < 16; i++) { const t = g + 1.4 + i * Math.max(0.05, (a3dur - 2.2) / 16); idle.push(diff(await px(A, t), await px(A, t + f)).mean); }

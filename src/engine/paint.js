@@ -86,6 +86,7 @@ export function text(c, str, x, y, o = {}) {
   const { size = 40, font = 'kai', color = '#000', align = 'left', base = 'alphabetic', alpha = 1, tracking = 0, p = 1, weight = '' } = o;
   if (alpha <= 0 || p <= 0) return 0;
   const g0 = c.globalAlpha;                        // 外面已经压低的透明度（整层淡入淡出），逐字显现要乘在它上面
+  if (globalThis.__textLog) globalThis.__textLog.push([str, g0 * alpha, p, size]);   // tools/read.mjs 量字幕停留时间用，不碰像素
   c.save();
   c.font = `${weight} ${size}px ${FONT[font] || font}`.trim(); c.fillStyle = color; c.textBaseline = base; c.globalAlpha = g0 * alpha;
   const chars = [...str], ws = chars.map(ch => c.measureText(ch).width), gap = tracking * size;

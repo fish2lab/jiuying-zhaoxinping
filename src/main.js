@@ -61,6 +61,8 @@ window.__film = {
   },
   // RGBA 字节，base64（几十万个数走 JSON 太慢，tools/check.mjs 用 Buffer 解开）
   pixels(tt, scale = 0.25) { const F = document.createElement('canvas'); F.width = W * scale; F.height = H * scale; const fc = F.getContext('2d', { willReadFrequently: true }); renderAt(film, fc, tt, scale); const d = fc.getImageData(0, 0, F.width, F.height).data; let s = ''; for (let k = 0; k < d.length; k += 32768) s += String.fromCharCode.apply(null, d.subarray(k, k + 32768)); return btoa(s); },
+  // 这一帧画了哪些字：[字, 透明度, 显现比例, 字号]（tools/read.mjs 量字幕停留时间）
+  probe(tt) { const F = this._pf || (this._pf = document.createElement('canvas')); F.width = W / 10; F.height = H / 10; globalThis.__textLog = []; renderAt(film, F.getContext('2d'), tt, 0.1); const r = globalThis.__textLog; globalThis.__textLog = null; return r; },
   mixdown: (from, dur) => mixdown(CUES, from, dur),
   songs: [],   // 读到了的录音（空 = 用合成锣鼓顶上）
 };

@@ -3,7 +3,7 @@
 import { W, H, FPS } from './engine/tokens.js';
 import { reset, layer } from './engine/paint.js';
 import { Projector } from './engine/light.js';
-import { SEQS, CUTS, shotStatus } from './plan.js';
+import { SEQS, CUTS, shotStatus, shotStarts, realDur, toReal, toDesign } from './plan.js';
 import { DRAW } from './shots/registry.js';
 import { drawSlate } from './shots/slate.js';
 
@@ -14,18 +14,20 @@ export function compile(cut = 'poc') {
     // poc 只放已施工的镜头；full 全放。段和镜都可以标已施工
     const use = seq.shots.filter(s => cut !== 'poc' || shotStatus(seq, s) === 'poc');
     if (!use.length) return null;
-    const r = { seq, start: t, dur: use.reduce((a, s) => a + s.dur, 0), shots: [] }; let u = t;
-    for (const s of use) { r.shots.push({ shot: s, start: u, status: shotStatus(seq, s) }); u += s.dur; }
+    // start/dur 是真实秒（含 hold）；d0 是这一镜在段内的设计秒起点，段模块按设计秒画
+    const D0 = shotStarts(seq), r = { seq, start: t, dur: use.reduce((a, s) => a + realDur(s), 0), shots: [] }; let u = t;
+    for (const s of use) { r.shots.push({ shot: s, start: u, dur: realDur(s), d0: D0[s.id], status: shotStatus(seq, s) }); u += realDur(s); }
     t += r.dur; return r;
   }).filter(Boolean);
-  return { cut, T, DUR: t, FPS, shots: T.flatMap(x => x.shots.map(s => ({ id: s.shot.id, seq: x.seq.id, start: s.start, dur: s.shot.dur, status: s.status, beat: s.shot.beat }))) };
+  return { cut, T, DUR: t, FPS, shots: T.flatMap(x => x.shots.map(s => ({ id: s.shot.id, seq: x.seq.id, start: s.start, dur: s.dur, status: s.status, beat: s.shot.beat }))) };
 }
 
 export function locate(film, t) {
   t = Math.max(0, Math.min(film.DUR - 1e-6, t));
   const e = film.T.find(x => t < x.start + x.dur) || film.T.at(-1);
-  const s = e.shots.find(x => t < x.start + x.shot.dur) || e.shots.at(-1);
-  return { e, s, tau: t - e.start, tShot: t - s.start };
+  const s = e.shots.find(x => t < x.start + x.dur) || e.shots.at(-1), tShot = t - s.start;
+  // tau 是段内设计秒：hold 放慢的那几段在这里换回去
+  return { e, s, tau: s.d0 + toDesign(s.shot, tShot), tShot };
 }
 
 // 离屏层按输出像素大小缓存（只是缓存，画面仍只由 t 决定）
@@ -43,7 +45,7 @@ export function renderAt(film, c, t, scale = 1) {
   const draw = s.status === 'poc' && DRAW[e.seq.id];
   try {
     c.save();
-    if (draw) draw(c, tau, ctx); else drawSlate(c, e.seq, s.shot, tShot / s.shot.dur, tShot);
+    if (draw) draw(c, tau, ctx); else drawSlate(c, e.seq, s.shot, tShot / s.dur, tShot);
     c.restore();
   } catch (err) {
     reset(c); c.fillStyle = '#400'; c.fillRect(0, 0, pw, ph); c.fillStyle = '#fff'; c.font = '28px monospace'; c.fillText(`${s.shot.id}: ${err.message}`, 40, 60); console.error(err);
@@ -55,6 +57,10 @@ export function renderAt(film, c, t, scale = 1) {
 // 全片的声音事件：[绝对秒, 乐器, 参数]
 export function cues(film) {
   const out = [];
-  for (const e of film.T) for (const s of e.shots) for (const [t, kind, p] of s.shot.cues || []) out.push([s.start + t, kind, p || {}]);
+  // cue 的秒是镜内设计秒，按 hold 的曲线挪到真实秒；带 dur 的持续音跟着拉长
+  for (const e of film.T) for (const s of e.shots) for (const [t, kind, p = {}] of s.shot.cues || []) {
+    const at = toReal(s.shot, t);
+    out.push([s.start + at, kind, p.dur && kind !== 'song' ? { ...p, dur: toReal(s.shot, t + p.dur) - at } : p]);
+  }
   return out.sort((a, b) => a[0] - b[0]);
 }
