@@ -28,7 +28,7 @@ const shade = (c, a, col = C.night) => { if (a > 0) { c.fillStyle = a >= 0.999 &
 
 // ---------- Z1 看戏的人少了 ----------
 // 机位抄 R1d 推到戏台跟前那一刻（src/shots/R1-cloth.js 的 KEYS，段内 18.3 秒）：观众已坐定、窗都亮着。
-// 这一镜把 drawTown 的段内秒从 23 倒回 14：人从座位上起来、沿来路走散，窗按亮起的反序一扇扇灭；
+// 这一镜把 drawTown 的段内秒从 25 倒回 14.4：人从座位上起来、沿来路走散，窗按亮起的反序一扇扇灭；
 // 台口那块布另由 screenK 慢慢调暗。镜头一边很慢地往后退一点。
 const Z1_CAM0 = { yaw: Math.PI / 4, pitch: 0.6, z: 2.3, at: [0, 30, -90] };
 const Z1_CAM1 = { yaw: Math.PI / 4, pitch: 0.62, z: 0.95, at: [-150, 30, -220] };
