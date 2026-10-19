@@ -9,7 +9,7 @@
 //
 // 四类角在 src/puppet/roles.js。布上的影人画进透过率层再投到布上（同 stage.js）；
 // 箱里的影人是平放的皮，也画进同一张透过率层，再用 onPlane 贴到箱底的水平面上（同一套光学，不是平贴在黑底上）。
-import { lerp, ramp, win, clamp, EASE } from '../engine/time.js';
+import { lerp, ramp, win, clamp, keys, EASE } from '../engine/time.js';
 import { C, W, H, CX, rgba, mixHex } from '../engine/tokens.js';
 import { text, label, addPoly, strokeOutline, spline } from '../engine/paint.js';
 import { cloth, flame, lampGlow, optics } from '../engine/light.js';
@@ -18,9 +18,10 @@ import { box, lamp, caption, LINE } from '../art/bench.js';
 import { LAMP, POSE_STAND, rod } from '../art/stage.js';
 import { ROLES, ROLE_ORDER, SHENG, DAN, CHOU, solveT, drawT, placePose, neckOf, familyTable } from '../puppet/roles.js';
 import { rodAnchors } from '../puppet/wusheng.js';
-import { shotStarts, seqById, shotById } from '../plan.js';
+import { shotStarts, seqById, shotById, toReal } from '../plan.js';
+import { drawHand } from '../art/R5-hand.js';
 
-const SEQ = seqById('R5'), T = shotStarts(SEQ);
+const SEQ = seqById('R5'), T = shotStarts(SEQ), R5A = shotById('R5a');
 const tx = (shot, key) => shotById(shot).text[key];
 const S = (pts, step = 5) => spline(pts, step, true);
 
@@ -40,16 +41,20 @@ const bodyAt = (table, at, s, a = POSE_STAND) => ({ T: table, pose: placePose(ta
 const CAM_A = { yaw: -0.20, pitch: 0.92, z: 0.78, at: [-110, 0, 10], sx: 800, sy: 545 };
 const BX = { x0: -620, x1: 460, z0: -250, z1: 310, h: 112, t: 15, div: -80 }, FL = 14;
 const LAMP3 = [-680, 350, -420];                          // 灯在箱外左后方，火苗高过箱壁
-const WSb = 0.46, WSh = 0.64;                             // 平放的影身 / 头茬：表空间一个单位多大
+const WS = 0.62;                                          // 箱里、桌上的皮同一个尺度：表空间一个单位多大。拿起来放下去，大小不变
 
-// 平放的一张皮：表空间的点 at 落在世界点 P，绕竖轴转 th，铺在高度 P[1] 的水平面上
-function flatOn(c, V, Tb, only, at, P, th, WS, alpha) {
-  const co = Math.cos(th) * WS, si = Math.sin(th) * WS, eu = [co, 0, si], ev = [-si, 0, co];
+// 一张皮：表空间的点 at 落在世界点 P，eu / ev 是表空间 +x / +y 每单位对应的世界向量（平放、被手提着斜过来都用它）
+function sheet(c, V, Tb, only, at, P, eu, ev, alpha, a = {}) {
   const b = only === 'head' ? Tb.headBox : Tb.bodyBox;
   const u = at[0] - b[0], v = at[1] - b[1];
-  const o = [P[0] - eu[0] * u - ev[0] * v, P[1], P[2] - eu[2] * u - ev[2] * v];
-  onPlane(c, V, o, eu, ev, () => { c.save(); c.translate(-b[0], -b[1]); drawT(c, Tb, solveT(Tb, { x: 0, y: 0, s: 1, a: {} }), { only, orn: { pom: 1 }, alpha }); c.restore(); });
+  const o = [P[0] - eu[0] * u - ev[0] * v, P[1] - eu[1] * u - ev[1] * v, P[2] - eu[2] * u - ev[2] * v];
+  onPlane(c, V, o, eu, ev, () => { c.save(); c.translate(-b[0], -b[1]); drawT(c, Tb, solveT(Tb, { x: 0, y: 0, s: 1, a }), { only, orn: { pom: 1 }, alpha }); c.restore(); });
 }
+// 平放：绕竖轴转 th，铺在高度 P[1] 的水平面上
+const flatAxes = (th, s) => [[Math.cos(th) * s, 0, Math.sin(th) * s], [-Math.sin(th) * s, 0, Math.cos(th) * s]];
+const flatOn = (c, V, Tb, only, at, P, th, s, alpha) => { const [eu, ev] = flatAxes(th, s); sheet(c, V, Tb, only, at, P, eu, ev, alpha); };
+// 平放的皮上，表空间的点 q 在世界里的位置
+const onFlat = ({ at, P, th }, q) => { const [eu, ev] = flatAxes(th, WS), du = q[0] - at[0], dv = q[1] - at[1]; return [P[0] + eu[0] * du + ev[0] * dv, P[1], P[2] + eu[2] * du + ev[2] * dv]; };
 const centerOf = (Tb, only) => { const b = only === 'head' ? Tb.headBox : Tb.bodyBox; return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; };
 
 // 木头：bench 的 box 给暗底，再罩一层木色，箱和桌才像木头不像黑板
@@ -108,58 +113,85 @@ function drawHinge(c, V, alpha) {
   c.restore();
 }
 
-// 一只手：轴测空间里的点 p 处，绕屏幕法线转 rot，按 z 缩放。手指捏住的那点在 GRIP
-const H_SKIN = mixHex(C.hide, C.bone, 0.28), H_GRIP = [-16, 4];
-const H_PALM = S([[26, -46], [98, -52], [112, -2], [104, 46], [36, 52], [16, 2]], 4);
-const H_FING = [0, 1, 2, 3].map(i => { const y = -36 + i * 21, L = [50, 60, 56, 44][i]; return strokeOutline([[24, y], [-L, y - 9]], u => 15 - 3 * u); });
-const H_THUMB = strokeOutline([[46, 42], [-8, 60]], u => 18 - 5 * u);
-function drawHand(c, V, p, rot, s, alpha) {
-  if (alpha <= 0.01) return;
-  const q = V.P(p);
-  c.save(); c.translate(q[0], q[1]); c.rotate(rot); c.scale(V.z * s, V.z * s); c.translate(-H_GRIP[0], -H_GRIP[1]);
-  c.globalAlpha = alpha; c.lineJoin = 'round'; c.lineCap = 'round';
-  const arm = strokeOutline([[104, -6], [720, -540]], u => 46 - 14 * u);
-  c.fillStyle = H_SKIN; c.strokeStyle = rgba(C.black, 0.75); c.lineWidth = 3.4;
-  const ap = addPoly(new Path2D(), arm); c.fill(ap); c.stroke(ap);
-  for (const poly of [H_PALM, ...H_FING, H_THUMB]) { const pp = addPoly(new Path2D(), poly); c.fill(pp); c.stroke(pp); }
-  c.strokeStyle = rgba(C.black, 0.4); c.lineWidth = 2;
-  for (let i = 0; i < 3; i++) { const y = -25 + i * 21; c.beginPath(); c.moveTo(26, y); c.lineTo(-2, y); c.stroke(); }
-  c.restore();
-}
-
-// 箱里的十二个头茬（第 PICK 个是武生的盔，待会儿要挑走）、三副影身
+// ---------- 箱里、桌上的皮 ----------
+// 箱里的十二个头茬（第 PICK 个是武生的盔，待会儿要拿走）；左格三副影身平叠，最上面那副武生的待会儿拿走
 const PICK = 5;
 const HEAD_COLS = [10, 130, 250, 370], HEAD_ROWS = [-130, 30, 190];
-const HEAD_TABS = HEAD_COLS.flatMap((x, ci) => HEAD_ROWS.map((z, ri) => { const s = ri * 4 + ci; return [s === PICK ? SHENG : familyTable((s * 13 + 4) % 127), x, z]; }));
-const BODY_PILE = [[SHENG, -470, -20, -0.20, 4], [DAN, -370, 40, 0.02, 34], [CHOU, -270, 100, 0.22, 64]];   // 平叠：一处摞起来，各自转一点、抬高一点
+const HEAD_TABS = HEAD_COLS.flatMap((x, ci) => HEAD_ROWS.map((z, ri) => { const i = ci * HEAD_ROWS.length + ri; return [i === PICK ? SHENG : familyTable((i * 13 + 4) % 127), x, z]; }));
+const PILE = [[CHOU, -505, -20, -0.14, 2], [DAN, -400, 20, 0.05, 4]];       // 下面两副：一处摞着，各自转一点、抬高一点
+const BODY0 = { at: centerOf(SHENG, 'body'), P: [-275, FL + 6, -10], th: 0.10 };
+const HEAD0 = { at: neckOf(SHENG), P: [HEAD_COLS[1], FL + 1, HEAD_ROWS[2]], th: 0 };
+// 桌子；桌上那副身子的脖子落在 NECK1，身子朝 +x 躺着（头在左）
+const TX = { x0: 190, x1: 940, z0: 340, z1: 690, top: -44, t: 14 };
+const NECK1 = [470, TX.top + 1, 515], TH1 = -Math.PI / 2;
+const BODY1 = { at: neckOf(SHENG), P: NECK1, th: TH1 }, HEAD1 = { at: neckOf(SHENG), P: NECK1, th: TH1 };
+// 捏哪儿（表空间，皮的边上）：影身捏后腿的外沿，头茬捏盔后下沿。REL 是手指方向减去皮的转角：手和皮一起转
+const GRIP_B = [110, -220], GRIP_H = [107, -730], REL_B = Math.PI, REL_H = Math.PI + 0.45;
+const gB0 = onFlat(BODY0, GRIP_B), gB1 = onFlat(BODY1, GRIP_B), gH0 = onFlat(HEAD0, GRIP_H), gH1 = onFlat(HEAD1, GRIP_H);
+const up = (p, dx, dy, dz) => [p[0] + dx, p[1] + dy, p[2] + dz];
+
+// ---------- 手的时间表 ----------
+// 先从左格拿一副影身放到桌上，再从右格捏起武生的盔，对准脖子装上。
+// 手按 R5a 的真实秒 r 走（镜头表的 hold 放慢的是字幕那几秒，手的快慢照人手的快慢）；r 9.4 之前要出画，箱子 r 9.9 起淡出。
+// 位置：每一程是一串世界点（捏点），过点的样条，按一条缓动走完；两程之间手停在上一程的终点。
+const G0 = [1150, 420, 280], GX = [1200, 470, 600];          // 从右边画外进来，最后从右前方出画
+const MOVES = [
+  { r: [1.25, 2.45], pts: [G0, [330, 300, 150], up(gB0, 0, 115, 0), gB0], e: EASE.draw },                     // 伸进来，下探到影身边上
+  { r: [2.68, 3.95], pts: [gB0, up(gB0, 0, 150, 0), [250, 270, 300], up(gB1, 0, 115, 0), gB1], e: EASE.draw },  // 提起，移到桌上，放下
+  { r: [4.15, 5.18], pts: [gB1, up(gB1, 0, 140, 0), [420, 270, 210], up(gH0, 0, 115, 0), gH0], e: EASE.draw },  // 回到右格，下探到盔边上
+  { r: [5.42, 6.72], pts: [gH0, up(gH0, 0, 150, 0), [330, 240, 330], up(gH1, 0, 90, 0), up(gH1, 10, 26, -6)], e: EASE.draw },  // 提起，移到脖子上方
+  { r: [6.72, 7.28], pts: [up(gH1, 10, 26, -6), up(gH1, 2, 8, -1), gH1], e: EASE.settle },                    // 对准脖子，放下
+  { r: [7.55, 8.75], pts: [gH1, up(gH1, 30, 160, 10), GX], e: EASE.lift },                                      // 抬起，离开
+];
+const PB0 = BODY0.th + REL_B, PB1 = TH1 + REL_B, PH0 = HEAD0.th + REL_H, PH1 = TH1 + REL_H;
+const HK = {
+  psi: [[1.25, 2.9], [2.3, PB0], [2.68, PB0], [3.95, PB1, EASE.draw], [4.15, PB1], [5.05, PH0], [5.42, PH0], [6.72, PH1, EASE.draw], [7.55, PH1], [8.75, PH1 + 0.5]],
+  dip: [[1.25, 0.35], [2.3, 0.62], [2.68, 0.62], [3.2, 0.45], [3.95, 0.6], [4.4, 0.4], [5.18, 0.62], [5.42, 0.62], [6.0, 0.45], [7.28, 0.6], [8.75, 0.3]],
+  roll: [[1.25, 0], [2.3, -0.3], [8.0, -0.3], [8.75, 0]],
+  open: [[1.25, 0], [2.15, 1], [4.2, 1], [4.6, 0.55], [5.0, 1], [7.6, 1], [8.4, 0.25]],
+  pinch: [[2.38, 0], [2.66, 1, EASE.settle], [3.9, 1], [4.16, 0, EASE.settle], [5.12, 0], [5.40, 1, EASE.settle], [7.26, 1], [7.50, 0, EASE.settle]],
+  alpha: [[1.25, 0], [1.45, 1], [8.45, 1], [8.75, 0]],
+  gy: [[1.25, FL], [2.68, FL + 6], [3.95, TX.top], [4.15, TX.top], [5.18, FL + 1], [5.42, FL + 1], [6.72, TX.top]],
+};
+// 一串点上的样条（Catmull-Rom，按段长分配进度）
+function along(pts, s) {
+  const n = pts.length - 1, L = [];
+  let tot = 0; for (let i = 0; i < n; i++) { const d = Math.hypot(...pts[i + 1].map((v, j) => v - pts[i][j])); L.push(d); tot += d; }
+  let acc = 0, i = 0; const want = clamp(s) * tot;
+  while (i < n - 1 && acc + L[i] < want) acc += L[i++];
+  const t = L[i] ? clamp((want - acc) / L[i]) : 0, P = k => pts[clamp(k, 0, n)];
+  const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2), t2 = t * t, t3 = t2 * t;
+  return [0, 1, 2].map(j => 0.5 * (2 * p1[j] + (p2[j] - p0[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2 + (3 * p1[j] - p0[j] - 3 * p2[j] + p3[j]) * t3));
+}
+function handAt(r) {
+  let g = MOVES[0].pts[0];
+  for (const m of MOVES) { if (r < m.r[0]) break; g = along(m.pts, m.e(clamp((r - m.r[0]) / (m.r[1] - m.r[0])))); }
+  const K = Object.fromEntries(Object.entries(HK).map(([k, v]) => [k, keys(r, v, EASE.sine)]));
+  return { g, ...K };
+}
+
+// 手里的皮：捏点在手的捏点上，跟手一起转；离了桌面就往下垂一点、来回晃，越低垂得越少，落到桌上就平了
+const rotAbout = (v, k, a) => { const c = Math.cos(a), s = Math.sin(a), d = v[0] * k[0] + v[1] * k[1] + v[2] * k[2]; const x = [k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]]; return [0, 1, 2].map(j => v[j] * c + x[j] * s + k[j] * d * (1 - c)); };
+function carried(c, V, Tb, only, G, rel, h, r, r0, kG, Lp, alpha) {
+  const hh = h.g[1] - h.gy, lift = clamp(hh / 40), sway = Math.exp(-Math.max(0, r - r0) / 1.6) * 0.6 + 0.4;
+  const th = h.psi - rel + 0.05 * lift * sway * Math.sin(7.3 * (r - r0) + 0.6);
+  const [eu0, ev0] = flatAxes(th, WS * kG);
+  const ctr = centerOf(Tb, only), dC = [eu0[0] * (ctr[0] - G[0]) + ev0[0] * (ctr[1] - G[1]), 0, eu0[2] * (ctr[0] - G[0]) + ev0[2] * (ctr[1] - G[1])];
+  const dl = Math.hypot(dC[0], dC[2]) || 1, k = [-dC[2] / dl, 0, dC[0] / dl];       // 水平轴，垂直于捏点到皮中心的方向
+  const droop = Math.min(0.2 + 0.07 * sway * Math.sin(9.1 * (r - r0)), Math.asin(clamp(0.8 * hh / Lp, 0, 1)));
+  const eu = rotAbout(eu0, k, -droop), ev = rotAbout(ev0, k, -droop);
+  const a = only === 'body' ? { armFrontU: 0.1 * lift * sway * Math.sin(6.1 * (r - r0)), armFrontF: 0.16 * lift * sway * Math.sin(6.1 * (r - r0) - 0.7), legFront: 0.07 * lift * sway * Math.sin(5.3 * (r - r0) + 1.1) } : {};
+  sheet(c, V, Tb, only, G, h.g, eu, ev, alpha, a);
+}
 
 function drawR5a(c, ctx, u) {
-  const V = view(CAM_A), f = flame(ctx.t);
+  const V = view(CAM_A), f = flame(ctx.t), r = toReal(R5A, u / K.R5a);
   // 箱子在布前淡入，末尾 0.8 秒再淡出，把空布交给 R5b 的四类角
   const loom = ramp(u, 0.1, 1.3, EASE.sine) * (1 - ramp(u, 10.0, 10.95, EASE.sine)), settle = ramp(u, 0, 1.6, EASE.sine), toB = ramp(u, 9.6, 11, EASE.sine);
   // 布接着 R3b 那块亮着的空布（stage() 的亮度和铺开），换成箱子这一镜的光，末尾再换成 R5b 的
   cloth(c, LAMP.x + f.dx, LAMP.y + f.dy, lerp(lerp(1, 0.9, settle), 0.86, toB) * f.k, [0, 0, W, H], { spread: lerp(lerp(1.15, 1.35, settle), 1.5, toB) });
   lamp(c, V, ctx.t, loom, loom, LAMP3);
-
   drawBox(c, V, loom, f);
-
-  // 箱内平放的皮：画进透过率层，再整体乘到箱底那层暖光上（同一套光学，不是平贴）
-  const headPos = new Map(HEAD_TABS.map(([Tb, x, z], i) => [i, [x, FL + 1, z]]));
-  const hc0 = centerOf(SHENG, 'head'), nc = neckOf(SHENG);
-  const PICK_W0 = headPos.get(PICK);
-  // 桌上那副没头的身子：脖子落在桌面上
-  const TX = { x0: 190, x1: 940, z0: 340, z1: 690, top: -44, t: 14 }, WSt = 0.62;
-  const NECK1 = [380, TX.top + 1, 500];
-  const bodyCtr = centerOf(SHENG, 'body');
-  const dN = [bodyCtr[0] - nc[0], bodyCtr[1] - nc[1]];
-  const thBody = -Math.PI / 2;
-  const bodyCtrW = [NECK1[0] + (Math.cos(thBody) * WSt) * dN[0] - (-Math.sin(thBody) * WSt) * dN[1], NECK1[1], NECK1[2] + (Math.sin(thBody) * WSt) * dN[0] + (Math.cos(thBody) * WSt) * dN[1]];
-
-  // 换头：抬起 → 平移 → 落到桌上影身的脖子
-  const mv = ramp(u, 3.4, 5.4, EASE.draw), arc = Math.sin(Math.PI * Math.min(1, mv)) * 130;
-  const pickW = [lerp(PICK_W0[0], NECK1[0], mv), lerp(PICK_W0[1], NECK1[1], mv) + arc, lerp(PICK_W0[2], NECK1[2], mv)];
-  const pickCenter = [pickW[0] + (hc0[0] - nc[0]) * WSh, pickW[1], pickW[2] + (hc0[1] - nc[1]) * WSh];
-  const pickW0 = [PICK_W0[0] + (hc0[0] - nc[0]) * WSh, PICK_W0[1], PICK_W0[2] + (hc0[1] - nc[1]) * WSh];
 
   // 桌面、桌腿
   woodBox(c, V, [TX.x0, TX.top - TX.t, TX.z0], [TX.x1, TX.top, TX.z1], loom);
@@ -167,41 +199,36 @@ function drawR5a(c, ctx, u) {
   for (const [lx, lz] of [[TX.x0 + 44, TX.z0 + 44], [TX.x1 - 44, TX.z0 + 44], [TX.x0 + 44, TX.z1 - 44], [TX.x1 - 44, TX.z1 - 44]])
     woodBox(c, V, [lx - 16, TX.top - 440, lz - 16], [lx + 16, TX.top - TX.t, lz + 16], loom);
 
-  // 第一层透过率：箱内的头茬和影身
+  // 手和两张要搬的皮在哪一步
+  const h = handAt(r), kG = clamp(1500 / (1500 - V.F[1] * Math.max(0, h.g[1] - h.gy)), 1, 1.32);
+  const bodyUp = r >= MOVES[1].r[0], bodyDown = r >= MOVES[1].r[1], headUp = r >= MOVES[3].r[0], headDown = r >= MOVES[4].r[1];
+
+  // 第一层透过率：箱内平放的头茬和影身（还没拿走的那两张也在这层）
   const g1 = ctx.P.begin(ctx.scale);
-  for (let i = 0; i < HEAD_TABS.length; i++) if (i !== PICK) { const [Tb, x, z] = HEAD_TABS[i]; flatOn(g1, V, Tb, 'head', neckOf(Tb), [x, FL + 1, z], 0, WSh, loom); }
-  BODY_PILE.forEach(([Tb, x, z, th, dy]) => flatOn(g1, V, Tb, 'body', centerOf(Tb, 'body'), [x, FL + dy, z], th, WSb, loom));
+  for (let i = 0; i < HEAD_TABS.length; i++) if (i !== PICK) { const [Tb, x, z] = HEAD_TABS[i]; flatOn(g1, V, Tb, 'head', neckOf(Tb), [x, FL + 1, z], 0, WS, loom); }
+  if (!headUp) flatOn(g1, V, SHENG, 'head', HEAD0.at, HEAD0.P, HEAD0.th, WS, loom);
+  PILE.forEach(([Tb, x, z, th, dy]) => flatOn(g1, V, Tb, 'body', centerOf(Tb, 'body'), [x, FL + dy, z], th, WS, loom));
+  if (!bodyUp) flatOn(g1, V, SHENG, 'body', BODY0.at, BODY0.P, BODY0.th, WS, loom);
   ctx.P.project(c, { lx: 0, ly: 0, m: 1, w: 0, scale: ctx.scale, alpha: 1 });
 
   drawFront(c, V, loom);
+  // 箱盖和铰链：盖掀开以后立在箱子后面，手和手里的皮都在它前面
+  const lidA = 1.92 * ramp(u, 0.6, 2.3, EASE.settle);
+  if (lidA > 0.02) drawLid(c, V, lidA, loom);
+  drawHinge(c, V, loom);
 
-  // 第二层透过率：桌上的影身 + 那颗正在换的头
-  const g2 = ctx.P.begin(ctx.scale);
-  flatOn(g2, V, SHENG, 'body', neckOf(SHENG), NECK1, thBody, WSt, loom);
-  if (mv <= 0) flatOn(g2, V, SHENG, 'head', neckOf(SHENG), PICK_W0, 0, WSh, loom);
-  else flatOn(g2, V, SHENG, 'head', neckOf(SHENG), pickW, lerp(0, thBody, mv), lerp(WSh, WSt, mv), loom);
-  ctx.P.project(c, { lx: 0, ly: 0, m: 1, w: 0, scale: ctx.scale, alpha: 1 });
-
-  // 手：伸下来 → 捏住 → 跟着头走 → 松手离开
-  const enter = ramp(u, 2.4, 3.3, EASE.enter), leave = ramp(u, 5.6, 6.7, EASE.lift);
-  const handA = enter * (1 - leave);
-  if (handA > 0.01) {
-    const away = [420, 760, 520];
-    const from = [pickW0[0] + away[0], pickW0[1] + away[1], pickW0[2] + away[2]];
-    const to = [pickCenter[0] + away[0], pickCenter[1] + away[1], pickCenter[2] + away[2]];
-    const hp = lerp(0, 1, enter), lp = lerp(0, 1, leave);
-    const gw = [
-      lerp(from[0], pickCenter[0], hp) + (to[0] - from[0]) * lp,
-      lerp(from[1], pickCenter[1], hp) + (to[1] - from[1]) * lp,
-      lerp(from[2], pickCenter[2], hp) + (to[2] - from[2]) * lp,
-    ];
-    drawHand(c, V, gw, 0.62 + 0.1 * hp, 0.92, handA);
+  // 第二层透过率：桌上的影身、头茬，和手里正提着的那一张
+  if (bodyUp) {
+    const g2 = ctx.P.begin(ctx.scale);
+    if (bodyDown) flatOn(g2, V, SHENG, 'body', BODY1.at, BODY1.P, BODY1.th, WS, loom);
+    else carried(g2, V, SHENG, 'body', GRIP_B, REL_B, h, r, MOVES[1].r[0], kG, 270, loom);
+    if (headDown) flatOn(g2, V, SHENG, 'head', HEAD1.at, HEAD1.P, HEAD1.th, WS, loom);
+    else if (headUp) carried(g2, V, SHENG, 'head', GRIP_H, REL_H, h, r, MOVES[3].r[0], kG, 170, loom);
+    ctx.P.project(c, { lx: 0, ly: 0, m: 1, w: 0, scale: ctx.scale, alpha: 1 });
   }
 
-  // 箱盖和铰链
-  const lidA = 1.92 * ramp(u, 0.6, 2.3, EASE.settle);
-  if (lidA > 0.02) { drawLid(c, V, lidA, loom); drawHinge(c, V, loom); }
-  else drawHinge(c, V, loom);
+  // 手
+  if (h.alpha > 0.01) drawHand(c, V, { grip: h.g, psi: h.psi, dip: h.dip, roll: h.roll, open: h.open, pinch: h.pinch, k: kG, alpha: h.alpha * loom, lamp: V.P(LAMP3) });
 
   caption(c, tx('R5a', 'a'), win(u, 5.2, 10.7, 0.5));
 }
