@@ -130,7 +130,7 @@ function lcdScreen(c, ctx, st, B, o = {}) {
   const line = r => { const o = new Float32Array(pw * 3); for (let x = 0; x < pw; x++) for (const [k, w] of colW[x]) { const ch = k % 3; o[x * 3 + ch] += w * val[(r * cols + ((k - ch) / 3)) * 3 + ch]; } return o; };
   const lines = new Map(), getLine = r => { if (!lines.has(r)) lines.set(r, line(r)); return lines.get(r); };
   // 4. 像素缝也按面积并进来：横缝每行一条（压 0.9），竖缝每条子像素一条（压 0.7），一列 / 一行被缝盖住多少就往屏底色拉多少
-  const gh = Math.max(1, Bp * 0.14), gv = Math.max(0.6, Bp * 0.07);
+  const gh = Math.max(s, Bp * 0.14), gv = Math.max(0.6 * s, Bp * 0.07);   // 缝的下限按画布倍数算，4K 和 1080P 看着一样
   const gapCover = (p, step, g) => { let cov = 0; for (let k = Math.floor((p - g) / step); k * step < p + 1; k++) cov += Math.max(0, Math.min(p + 1, k * step + g) - Math.max(p, k * step)); return Math.min(1, cov); };
   const gx = Float32Array.from({ length: pw }, (_, x) => 0.7 * gapCover(x, sw, gv)), scr = hexRGB(C.screen);
   if (!lcdOut || lcdOut.cv.width !== pw || lcdOut.cv.height !== ph) lcdOut = layer(pw, ph);
