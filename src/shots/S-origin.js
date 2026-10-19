@@ -1,17 +1,43 @@
 // 一 · 源流（S1–S5）：皮影戏怎么传遍各地，又怎么到的黑龙江望奎。
-// 一幅简化的中国地图，五镜走完一条路：
-//   S1 Y2 那块亮子往后拉，缩成地图上汴京那一点；各地列入国家级名录的皮影戏从这一点一圈圈往外亮，只亮名字、不排优劣。
+// 一幅中国地图，五镜走完一条路：
+//   S1 Y2 那块亮子往后拉，缩成地图上开封那一点；列入国家级名录的皮影戏挑十处，从这一点一圈圈往外亮，只亮名字、不排优劣。
 //   S2 别处暗下去，冀东三个点并成一点（滦州 · 乐亭 · 唐山），细线从这里牵到东北各地。
 //   S3 三条通道从冀东出去，一路向北，三省跟着亮起来。
 //   S4 三省同色，黑龙江再亮，镜头推下去落到望奎；望奎停在画面左上，右下给 S5 留地方。
 //   S5 名录：画面在望奎那一点上定格、压暗，名录一行一行打出来（打字机），读完闪白，白里接 R1a 的雪原。
 // 年份只写名录里的：望奎传入的年代各家说法不一，片里只写「清代」（镜头表 S4 的 src）。
 // 地图数据在 src/art/map-S.js，那边只写经纬度，投影与画布换算都在本文件之外。
+//
+// 地名的写法（地图上的字一律照这一条）：
+//   写今天的县级行政区名，去掉「县」「市」「区」这类通名（唐山、乐亭、滦州、凌源、盖州、望奎、阆中、海宁、陆丰）；
+//   去掉通名只剩一个字的，通名留着（环县）。滦州、盖州是今天的县级市名（滦州市 2018 年由滦县改设），不是古称。
+//   不写古州名、流派名、片区名（不写复州、冀南、江汉、泰山这类；滦州影、乐亭影这些流派名只在字幕里出现）。
+//   要提古称的地方写成「今名（古称）」一种格式：开封（汴京）。省名照常写（辽宁、吉林、黑龙江），关隘写原名（出山海关）。
+//
+// 中国地图合规（2026-10-19 查证）：
+//   来源：自然资源部「标准地图服务系统」http://bzdt.ch.mnr.gov.cn/ 。站上的标准地图可以免费下载 JPG 和 EPS，
+//     「自助制图」用的底图另有一份矢量 TopoJSON（http://bzdt.ch.mnr.gov.cn/data/topodata/chinatopo.json），
+//     就是 1:6000万 中国地图（审图号 GS(2019)1698号）那一份：省界、国界、未定国界、南海断续线十段、39 个重要岛点逐层对过。
+//     tools/geo.mjs 读它生成 map-data.js，边界原样搬、不抽稀，投影照官方数据（CGCS2000 Albers 25°N/47°N，中央经线 110°E）。
+//     原来用的阿里云 DataV 边界不是官方来源，而且南海诸岛只画出一半、漏了钓鱼岛和赤尾屿，已经换掉。
+//   要求（《公开地图内容表示规范》，自然资规〔2023〕2号，https://www.gov.cn/zhengce/zhengceku/2023-02/17/content_5741977.htm）：
+//     第五条：中国全图要画出台湾岛、海南岛、南海诸岛、钓鱼岛及其附属岛屿；南海诸岛用附图表示时，主图的南边要画到海南岛最南端。
+//       陆地国界和海岸线用同一种线、或者用色块表示领土时，南海断续线可以不画。
+//     第六条：附图一律叫「南海诸岛」，范围东到马尼拉、西到河内、北到北回归线、南到曾母暗沙（不画邻国的图）；
+//       要表示东沙、西沙、中沙、南沙群岛和曾母暗沙、黄岩岛。第八条：台湾省按省级单位表示。
+//     藏南、阿克赛钦按国务院批准的国界画法，官方数据里已经是这样画的，不用另改。
+//   这里怎么画的：主图是全部省级单位（含台湾省、香港、澳门）的色块和省界线，海南岛整个在画面里，钓鱼岛、赤尾屿、东沙群岛画成小点；
+//     右下角一个「南海诸岛」附图，按第六条的四至取景，画官方数据里的南海岛点和断续线十段。全图出现的镜头（S1–S4 推镜之前）
+//     右下角写一行小字注明底图出处和审图号；镜头推近东北以后不再是全图，附图和这行字一起退掉。
+//   还差的一步：自然资源部的说法是「直接使用标准地图时需要标注审图号」，「对地图内容编辑（包括放大、缩小和裁切）改动的，
+//     公开使用前需要送自然资源主管部门审核」（《人民日报》2023-08-29 第 14 版，2023 版标准地图发布）。
+//     这幅图换了配色、加了点和线、推镜放大，属于编辑过的地图，片子公开放映或上网之前，要把含地图的画面送审（全国范围的图归自然资源部审），
+//     拿到这幅图自己的审图号以后，把右下角那行字换成它。在那之前那行字只注明底图出处，不冒充本片的审图号。
 import { clamp, lerp, ramp, win, logLerp, EASE } from '../engine/time.js';
 import { C, W, H, CX, rgba } from '../engine/tokens.js';
 import { text, label, overlay, measure } from '../engine/paint.js';
 import { shotStarts, seqById, shotById, TYPE, typeEnd } from '../plan.js';
-import { RINGS, NE, NE_LABELS, EAST, PLACES, ROUTES, GATES, PICK, KAIFENG, proj } from '../art/map-S.js';
+import { RINGS, NE, NE_LABELS, EAST, PLACES, ROUTES, GATES, PICK, KAIFENG, ISLES_MAIN, ISLANDS, DASHES, NANHAI, proj } from '../art/map-S.js';
 import { endFrame as yEnd } from './Y-legend.js';
 
 const SEQ = seqById('S'), T = shotStarts(SEQ);
@@ -26,10 +52,9 @@ const EAST_P = EAST, PT = PLACES, RT = ROUTES;
 // ---------- 地图底板 ----------
 // o.xf = [cx, cy, k] 是推镜头：先把整个地图缩放 k 倍，再让 (cx, cy) 落到画面中心（CX, MAP_Y）。
 // o.over(c, L) 在同一个坐标系里画覆盖层（点、名字、路线），L 把屏幕像素换成地图单位。
-// 取景只看主体：南海那些小岛在图上是点缀，把它们算进包围盒会把大陆顶到画面上半部
-const MAIN = RS.filter(rg => Math.min(...rg.map(q => q[1])) < 880);
+// 取景按主图（全部省级单位，南到海南岛最南端）；南海诸岛在右下角的附图里，不进包围盒
 const FIT = pad => {
-  const xs = MAIN.flatMap(rg => rg.map(p => p[0])), ys = MAIN.flatMap(rg => rg.map(p => p[1]));
+  const xs = RS.flatMap(rg => rg.map(p => p[0])), ys = RS.flatMap(rg => rg.map(p => p[1]));
   const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
   return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, k: Math.min(W / (x1 - x0), H / (y1 - y0)) };
 };
@@ -53,6 +78,8 @@ function drawMap(c, o = {}) {
   if (outline > 0) {
     c.save(); c.globalAlpha *= outline;
     c.strokeStyle = rgba(C.bone, 0.42); c.lineWidth = L(1.5); c.lineJoin = 'round'; RS.forEach(rg => c.stroke(path(rg)));
+    // 海南岛以北的重要岛点（钓鱼岛、赤尾屿、东沙群岛等）：小比例尺标准地图上就是这样一个个小点
+    c.fillStyle = rgba(C.bone, 0.7); ISLES_MAIN.forEach(p => { c.beginPath(); c.arc(p[0], p[1], L(2), 0, Math.PI * 2); c.fill(); });
     c.restore();
   }
   // 三省：S3 起填色，S4 亮到琥珀。三省用同一个色，黑龙江再亮一点由 provHi 加强。
@@ -60,14 +87,44 @@ function drawMap(c, o = {}) {
     c.save();
     const fillR = (rgs, extra) => rgs.forEach(rg => { c.globalAlpha = province; c.fillStyle = C.night2; c.fill(path(rg)); c.globalAlpha = clamp((0.15 + extra) * province); c.fillStyle = rgba(C.lamp, 1); c.fill(path(rg)); });
     fillR(NE_P.liao, 0); fillR(NE_P.jilin, 0); fillR(NE_P.heilong, 0.24 * provHi);
+    // 三省的边描一道琥珀线（填色把底下那道骨白的省界盖住了）
     c.globalAlpha = province * 0.7;
-    c.strokeStyle = rgba(C.lamp, 0.5 + 0.35 * provHi); c.lineWidth = L(1.4);
-    c.stroke(path(RS.find(rg => rg.length > 100 && rg.some(q => q[1] > 300)), false));
+    c.strokeStyle = rgba(C.lamp, 0.5 + 0.35 * provHi); c.lineWidth = L(1.4); c.lineJoin = 'round';
+    [...NE_P.liao, ...NE_P.jilin, ...NE_P.heilong].forEach(rg => c.stroke(path(rg)));
     c.restore();
   }
   if (over) over(c, L);
   c.restore();
 }
+
+// ---------- 南海诸岛附图 ----------
+// 照标准地图横版的画法：屏幕右下角一个小框，框里按《公开地图内容表示规范》第六条的四至取景，画陆地、南海岛点和断续线十段，
+// 框内右下角写「南海诸岛」。附图是屏幕坐标，不跟主图的推镜走；主图一推近（不再是全图）就和底图出处那行字一起退掉。
+const NH = NANHAI, NH_W = 200, NH_K = NH_W / (NH[2] - NH[0]), NH_H = (NH[3] - NH[1]) * NH_K;
+const NH_X = W - 60 - NH_W, NH_Y = 940 - NH_H;
+function nanhai(c, a) {
+  if (a <= 0) return;
+  const L = px => px / NH_K;
+  c.save(); c.globalAlpha *= a;
+  c.fillStyle = C.night; c.fillRect(NH_X, NH_Y, NH_W, NH_H);
+  c.save();
+  c.beginPath(); c.rect(NH_X, NH_Y, NH_W, NH_H); c.clip();
+  c.translate(NH_X - NH[0] * NH_K, NH_Y - NH[1] * NH_K); c.scale(NH_K, NH_K);
+  c.fillStyle = C.night2; RS.forEach(rg => c.fill(path(rg)));
+  c.strokeStyle = rgba(C.bone, 0.42); c.lineWidth = L(1.1); c.lineJoin = 'round'; RS.forEach(rg => c.stroke(path(rg)));
+  c.fillStyle = rgba(C.bone, 0.75); ISLANDS.forEach(p => { c.beginPath(); c.arc(p[0], p[1], L(1.5), 0, Math.PI * 2); c.fill(); });
+  c.strokeStyle = rgba(C.bone, 0.8); c.lineWidth = L(2); c.lineCap = 'round';
+  DASHES.forEach(d => c.stroke(path(d, false)));
+  c.restore();
+  c.strokeStyle = rgba(C.bone, 0.38); c.lineWidth = 1; c.strokeRect(NH_X + 0.5, NH_Y + 0.5, NH_W - 1, NH_H - 1);
+  c.restore();
+  label(c, '南海诸岛', NH_X + NH_W - 10, NH_Y + NH_H - 12, { size: 15, color: rgba(C.bone, 0.62), align: 'right', alpha: a });
+}
+// 底图出处：全图出现时右下角一行小字。送审拿到本片地图的审图号以后，换成「审图号：GS(年份)号」那一行。
+const CREDIT = '底图：自然资源部标准地图 GS(2019)1698号';
+const credit = (c, a) => label(c, CREDIT, W - 60, 1060, { size: 14, color: C.boneSoft, align: 'right', alpha: a * 0.85 });
+// 全图的这两样一起进出
+const fullMap = (c, a) => { nanhai(c, a); credit(c, a); };
 
 // ---------- 点与名字 ----------
 // u：0→1 的点亮。点亮是一下子亮起来再落定，不渐变，像被敲了一下。
@@ -101,26 +158,29 @@ function places(g, L, tau, dim = () => 1, named = () => 1) {
   PT.forEach((o, i) => { const u = litAt(tau, i); if (o.lead && u > 0.4) lead(g, L, o, EASE.settle(clamp((u - 0.4) / 0.5)) * dim(o) * named(o)); });
   PT.forEach((o, i) => { const u = litAt(tau, i); if (u > 0) pin(g, L, o.p, u, { name: o.n, ...nameOf(o), size: 26, alpha: dim(o), nameAlpha: named(o) }); });
 }
-// 汴京那一点：亮子缩成它，之后一直挂着
+// 开封（汴京）那一点：亮子缩成它，之后一直挂着
 function kaifeng(g, L, a, ring = 0) {
   if (a <= 0) return;
-  pin(g, L, KAIFENG, 1, { r: 7.5, color: C.lampHot, ring, alpha: a, name: '汴京', dx: 16, dy: 30, align: 'left', nameColor: rgba(C.lamp, 0.9) });
+  pin(g, L, KAIFENG, 1, { r: 7.5, color: C.lampHot, ring, alpha: a, name: '开封（汴京）', dx: 16, dy: 30, align: 'left', nameColor: rgba(C.lamp, 0.9) });
 }
 
-// 地图下沿的字幕：一句，居中；src 是下面一行等宽小字
-const capS = (c, s, a, y = 1006) => text(c, s, CX, y, { size: 38, color: C.bone, align: 'center', tracking: 0.04, alpha: a });
+// 地图下沿的字幕：一句，居中；src 是下面一行等宽小字。长句（S4 那句 43 字）按 38 号排会顶到画面两边，超出就等比缩小到留得出边
+const CAP_W = W - 200;
+const capS = (c, s, a, y = 1006) => { const w = measure(c, s, 38, 'kai', 0.04); return text(c, s, CX, y, { size: w > CAP_W ? 38 * CAP_W / w : 38, color: C.bone, align: 'center', tracking: 0.04, alpha: a }); };
 const srcS = (c, s, a, y = 1048) => label(c, s, CX, y, { size: 17, color: C.boneSoft, align: 'center', alpha: a });
 
 // ---------- S1 各地的皮影 ----------
-// 0–2.6 秒：Y2 那一帧（亮子上一个上了色的旦）整块往后缩，缩向汴京在屏上的位置，地图从四周显出来；
-// 缩到十几个像素时化成汴京那个亮点。然后各地的点从汴京一圈圈往外亮。
+// 0–2.6 秒：Y2 那一帧（亮子上一个上了色的旦）整块往后缩，缩向开封在屏上的位置，地图从四周显出来；
+// 缩到十几个像素时化成开封那个亮点。然后各地的点从开封一圈圈往外亮。
 const PULL = 2.6;
 function drawS1(c, tau, ctx) {
   c.fillStyle = C.night; c.fillRect(0, 0, W, H);
   const pull = ramp(tau, 0, PULL, EASE.draw), KF = toScreen(KAIFENG);
-  drawMap(c, { land: ramp(tau, 0.5, 2.2, EASE.sine), outline: ramp(tau, 0.7, 2.4, EASE.sine) });
+  const shown = ramp(tau, 0.7, 2.4, EASE.sine);
+  drawMap(c, { land: ramp(tau, 0.5, 2.2, EASE.sine), outline: shown });
+  fullMap(c, shown);
   drawMap(c, { land: 0, outline: 0, over: (g, L) => { places(g, L, tau); kaifeng(g, L, ramp(tau, PULL - 0.5, PULL, EASE.sine), 1 - ramp(tau, PULL, PULL + 1.2, EASE.sine)); } });
-  // 往后缩的那块亮子：缩放在对数里走，中心从画面中心滑到汴京
+  // 往后缩的那块亮子：缩放在对数里走，中心从画面中心滑到开封
   const s = logLerp(1, 0.008, pull), cx = lerp(CX, KF[0], EASE.settle(pull)), cy = lerp(H / 2, KF[1], EASE.settle(pull));
   const fade = 1 - ramp(tau, PULL - 0.55, PULL - 0.05, EASE.sine);
   if (fade > 0) {
@@ -129,9 +189,10 @@ function drawS1(c, tau, ctx) {
     // 布边一圈暖光，缩小了看着像一盏亮着的方灯
     c.save(); c.globalAlpha = fade * ramp(tau, 0.3, 1.2, EASE.sine) * 0.5; c.strokeStyle = rgba(C.lamp, 0.8); c.lineWidth = 2; c.strokeRect(cx - w / 2, cy - h / 2, w, h); c.restore();
   }
-  capS(c, tx('S1', 'a'), win(tau, 3.0, 8.7, 0.45));
-  capS(c, tx('S1', 'b'), win(tau, 9.0, 13.85, 0.45));
-  srcS(c, tx('S1', 'src'), win(tau, 9.4, 13.85, 0.45));
+  // 十个点 2.7–6.8 秒亮完（PICK）；字幕两句各停一段，镜头表 S1 的 hold 按这两段放慢
+  capS(c, tx('S1', 'a'), win(tau, 3.0, 7.9, 0.45));
+  capS(c, tx('S1', 'b'), win(tau, 8.2, 12.85, 0.45));
+  srcS(c, tx('S1', 'src'), win(tau, 8.6, 12.85, 0.45));
 }
 
 // ---------- S2 共同的源头 ----------
@@ -139,6 +200,7 @@ function drawS1(c, tau, ctx) {
 function drawS2(c, tau) {
   c.fillStyle = C.night; c.fillRect(0, 0, W, H);
   drawMap(c, { land: 1, outline: 1 });
+  fullMap(c, 1);
   const dim = ramp(tau, 0.3, 1.6, EASE.sine), conv = ramp(tau, 0.8, 2.6, EASE.draw), tie = ramp(tau, 2.8, 5.2, EASE.draw);
   drawMap(c, {
     land: 0, outline: 0, over: (g, L) => {
@@ -216,13 +278,14 @@ function drawS3(c, tau) {
     });
     NE_LABELS.forEach(o => { const q = o.p; text(g, o.n, q[0], q[1], { size: 26, color: rgba(C.bone, 0.5), align: 'center', tracking: 0.1, alpha: prov }); });
   } });
+  fullMap(c, 1);
   capS(c, tx('S3', 'a'), win(tau, 0.8, 6.2, 0.4));
   capS(c, tx('S3', 'b'), win(tau, 6.4, d - 0.2, 0.4));
 }
 
 // ---------- S4 落到望奎 ----------
 // 三省同色 → 黑龙江再亮 → 点出望奎 → 推近落定。望奎最后停在画面左上（WK_AT），右下给 S5 的名录留地方。
-const WK = proj(126.50, 46.80), HLT = proj(126.60, 45.80), LIAONAN = proj(122.40, 39.90);
+const WK = PT.find(o => o.n === '望奎').p, HLT = proj(126.60, 45.80), LIAONAN = proj(122.40, 39.90);
 const WK_AT = [470, 330], ZK = BASE.k * 2.4;
 const S4_END = [WK[0] + (CX - WK_AT[0]) / ZK, WK[1] + (MAP_Y - WK_AT[1]) / ZK, ZK];
 function drawS4(c, tau) {
@@ -253,9 +316,11 @@ function drawS4(c, tau) {
       if (wk > 0) pin(g, L, WK, wk, { r: 9 * s, ring: 1 - ramp(tau, 5.4, 6.6, EASE.sine), color: C.lampHot, name: '望奎', dx: 22 * s, dy: -20 * s, align: 'left', size: 30 * s, nameAlpha: win(tau, 6.2, 10.6, 0.5) });
     },
   });
-  // 三省上面那句
+  // 推镜一起，画面就不是全图了：南海诸岛附图和底图出处在推镜之前退掉
+  fullMap(c, 1 - ramp(tau, 4.6, 5.4, EASE.sine));
+  // 三省上面那句：写在黑龙江中部（推镜之前，按全图的屏幕位置）
   const la = win(tau, 1.8, 4.6, 0.5, EASE.sine);
-  const MID = NE_P.heilong[0][Math.floor(NE_P.heilong[0].length / 2)];
+  const MID = toScreen(proj(127.4, 47.6));
   if (la > 0) text(c, '彼此差异不大', MID[0], MID[1] + 6, { size: 30, color: rgba(C.lamp, 0.9), align: 'center', tracking: 0.08, alpha: la * (1 - ramp(tau, 5.0, 5.8, EASE.sine)) });
   capS(c, tx('S4', 'a'), win(tau, 1.2, 5.8, 0.4));
   capS(c, tx('S4', 'b'), win(tau, 6.1, d - 0.25, 0.4));
