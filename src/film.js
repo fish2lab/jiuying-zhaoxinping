@@ -3,7 +3,7 @@
 import { W, H, FPS } from './engine/tokens.js';
 import { reset, layer } from './engine/paint.js';
 import { Projector } from './engine/light.js';
-import { SEQS, CUTS, shotStatus, shotStarts, realDur, toReal, toDesign } from './plan.js';
+import { SEQS, CUTS, SCORE, PHRASES, SCALE, tone, shotStatus, shotStarts, realDur, toReal, toDesign } from './plan.js';
 import { DRAW } from './shots/registry.js';
 import { drawSlate } from './shots/slate.js';
 
@@ -60,7 +60,23 @@ export function cues(film) {
   // cue 的秒是镜内设计秒，按 hold 的曲线挪到真实秒；带 dur 的持续音跟着拉长
   for (const e of film.T) for (const s of e.shots) for (const [t, kind, p = {}] of s.shot.cues || []) {
     const at = toReal(s.shot, t);
-    out.push([s.start + at, kind, p.dur && kind !== 'song' ? { ...p, dur: toReal(s.shot, t + p.dur) - at } : p]);
+    out.push([s.start + at, kind, p.dur && kind !== 'song' && kind !== 'clip' ? { ...p, dur: toReal(s.shot, t + p.dur) - at } : p]);
+  }
+  // 配乐底子：SCORE 每一节按镜号起止换成真实秒，筝和箫各自把乐句一遍遍轮下去，铺到止点为止（箫的音要在止点前吹完）
+  const at = (id, d) => { for (const e of film.T) for (const s of e.shots) if (s.shot.id === id) return s.start + (d == null ? s.dur : toReal(s.shot, d)); return null; };
+  for (const sc of SCORE) {
+    const a = at(sc.from, sc.at || 0), b = at(sc.to, sc.until); if (a == null || b == null) continue;
+    for (const kind of ['pluck', 'xiao']) {
+      const names = sc[kind] || []; let t0 = a;
+      for (let k = 0; names.length && t0 < b; k++) {
+        const ph = PHRASES[names[k % names.length]];
+        for (const [bt, d, len] of ph[kind] || []) {
+          const t = t0 + bt * sc.beat, dur = (len || 0) * sc.beat;
+          if (t + dur < b) out.push([t, kind, kind === 'xiao' ? { n: tone(SCALE.xiao, d), dur, g: sc.g } : { n: tone(SCALE.pluck, d), g: sc.g * 0.8 }]);
+        }
+        t0 += ph.len * sc.beat;
+      }
+    }
   }
   return out.sort((a, b) => a[0] - b[0]);
 }
