@@ -1,4 +1,5 @@
-// 序 · 抛签（A0–A3）
+// 序 · 抛签（Ad、A0–A3）
+// Ad 是开头的声明卡：第 0 帧纯黑，正中淡入两行小字，停稳后淡出回到纯黑，A0 再从黑里亮起亮子。
 // 照 2001 的骨头接卫星：三根签把影人耍起来，猛一挑，影人脱签离开亮子，翻着往上飞。离布越远影子越大越虚，
 // 还没到最高点就硬切：同一个影人、同一个位置、同一个角度，成了液晶屏上一团发光的像素——布上它是影，屏上它是光。
 // 像素慢慢变细，影人在屏上转正、落回站位，屏的蓝黑退成被灯照透的布，三根签插回手里，出片名。
@@ -227,9 +228,19 @@ function drawR4p(c, ctx, u) {
   if (S) { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'multiply'; c.globalAlpha = a; c.drawImage(S.cv, 0, 0); c.restore(); }
 }
 
+// ---------- Ad 声明：纯黑上两行小字，首尾都是纯黑 ----------
+function drawAd(c, u) {
+  c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
+  const a = ramp(u, 0.5, 1.3, EASE.sine) * (1 - ramp(u, 4.5, 5.2, EASE.sine));
+  if (a <= 0) return;
+  text(c, tx('Ad', 'a'), W / 2, 512, { size: 38, color: C.bone, align: 'center', tracking: 0.12, alpha: 0.88 * a });
+  text(c, tx('Ad', 'b'), W / 2, 578, { size: 32, color: C.boneSoft, align: 'center', tracking: 0.08, alpha: a });
+}
+
 const K = { A0: 7 / 6, A1: A1_D / 5, A2: A2_D / 4, A3: 8 / 5 };
 export function drawA(c, tau, ctx) {
-  if (tau < T.A1) return drawA0(c, ctx, tau * K.A0);
+  if (tau < T.A0) return drawAd(c, tau);
+  if (tau < T.A1) return drawA0(c, ctx, (tau - T.A0) * K.A0);
   if (tau < T.A2) return drawA1(c, ctx, (tau - T.A1) * K.A1);
   if (tau < T.R4p) return drawA2(c, ctx, (tau - T.A2) * K.A2);
   if (tau < T.A3) return drawR4p(c, ctx, tau - T.R4p);
