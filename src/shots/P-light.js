@@ -132,6 +132,9 @@ function drawP1(c, u, ctx) {
   const front = () => { frame(c, V, 1); screen(c, V, tex, 1); };
   bench(c, V, 1);
   if (audienceSide(V)) { behind(); front(); } else { front(); behind(); }
+  // 这一大段的标题：镜头绕过布边的那几秒左上角空着，名字出来之前退掉
+  const ht = ramp(u, 1.1, 1.8, EASE.sine) * (1 - ramp(u, 4.2, 4.8, EASE.sine));
+  if (ht > 0) text(c, tx('P1', 't'), 150, 180, { size: 72, color: C.bone, tracking: 0.12, alpha: ht });
   // 名字
   const an = i => ramp(u, 5.0 + 0.35 * i, 5.8 + 0.35 * i, EASE.sine) * (1 - ramp(u, 9.3, 9.95, EASE.sine));
   const pL = V.P([LAMP3[0], LAMP3[1] - 30, LAMP3[2]]), pF = V.P(toWorld(xFig, [FIG.x - 40, 260])), pC = V.P(toWorld(0, [PL.w, 70]));
