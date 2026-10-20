@@ -66,7 +66,7 @@ function lit(c, ctx, o) {
 }
 
 // ---------- R3a 十一比三 ----------
-const CAP_X = 150, CAP_Y = 1014;
+const CAP_X = 150, CAP_Y = 540;                                // 左半边竖向居中（第七轮从左下角挪上来）
 function drawR3a(c, ctx, u) {
   // 0.8s 起沿关节拉开；6.2s 起合拢，三根签同时从下面插上来
   const e = ramp(u, 0.8, 2.6, EASE.draw) * (1 - ramp(u, 6.2, 8.0, EASE.draw));

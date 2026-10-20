@@ -1,5 +1,5 @@
 // 尾声「新屏」的画具：画面正中一块大窗演大屏皮影戏；大窗背后、左右两侧是一面设备墙——平板、几种手机、笔记本、
-// 显示器的线框，每块屏里演一小段皮影。设备立在三条传送带上（带面是三条细线，和大窗的上沿、下沿对齐），一起往右走：
+// 显示器、VR 头显、有人在点的交互大屏的线框，每块屏里演一小段皮影。设备立在三条传送带上（带面是三条细线，和大窗的上沿、下沿对齐），一起往右走：
 // 左边的从画外进来，走到大窗边上由清楚变虚、变淡，隐没在大窗后面；从大窗右边出来时反过来，由虚变实，再走出画外。
 //
 // 画法：
@@ -178,6 +178,47 @@ const KIND = {
       body: p => { p.roundRect(x0, 0, lw, lh, [H * 0.035, H * 0.035, 0, 0]); p.roundRect(0, lh, bw, H - lh, [0, 0, H * 0.05, H * 0.05]); },
       deco(g) { dot(g, bw / 2, bt / 2, 1.2); g.beginPath(); g.moveTo(bw / 2 - H * 0.12, lh); g.quadraticCurveTo(bw / 2, lh + (H - lh) * 0.9, bw / 2 + H * 0.12, lh); g.stroke(); } };
   },
+  // VR 头显，正面：一整块面罩，下沿当中让出鼻梁，顶上一道头带；面罩上开两只目镜，各演一份同样的戏（双眼视图）
+  vr(H) {
+    const bw = Math.round(H * 1.9), y0 = H * 0.24, y1 = H, r = H * 0.26, nw = bw * 0.075, nh = H * 0.2;
+    const ew = bw * 0.34, eh = H * 0.5, ey = y0 + (y1 - y0 - nh) / 2 - eh / 2 + nh * 0.25;
+    return { bw, bh: H, scr: [0, y0, bw, y1 - y0], sr: r,
+      views: [[bw * 0.29 - ew / 2, ey, ew, eh], [bw * 0.71 - ew / 2, ey, ew, eh]].map(v => ({ r: v, oval: true })),
+      body: p => {
+        p.moveTo(r, y0); p.lineTo(bw - r, y0); p.arcTo(bw, y0, bw, y0 + r, r); p.lineTo(bw, y1 - r); p.arcTo(bw, y1, bw - r, y1, r);
+        p.lineTo(bw / 2 + nw, y1); p.bezierCurveTo(bw / 2 + nw * 0.7, y1 - nh, bw / 2 - nw * 0.7, y1 - nh, bw / 2 - nw, y1);
+        p.lineTo(r, y1); p.arcTo(0, y1, 0, y1 - r, r); p.lineTo(0, y0 + r); p.arcTo(0, y0, r, y0, r); p.closePath();
+      },
+      deco(g) {
+        g.beginPath(); g.moveTo(bw * 0.2, y0); g.bezierCurveTo(bw * 0.3, -H * 0.02, bw * 0.7, -H * 0.02, bw * 0.8, y0); g.stroke();
+        seg(g, 0, (y0 + y1) / 2 - 6, -12, (y0 + y1) / 2 - 3); seg(g, bw, (y0 + y1) / 2 - 6, bw + 12, (y0 + y1) / 2 - 3);
+        dot(g, bw / 2, y0 + H * 0.09, 1.6);
+      } };
+  },
+  // 交互大屏：落地支架上一块横放的触摸屏（16:9），左边站着一个人伸手去点，点到的地方漾开几圈；屏底一排选角的小格
+  touch(H) {
+    const px = H * 0.3, ph = H * 0.56, pw = Math.round(ph * 16 / 9), py = H * 0.06, b = H * 0.022, bw = Math.round(px + pw), lx = [px + pw * 0.22, px + pw * 0.78];
+    const P = { tap: 3.2, hit: [px + b + (pw - 2 * b) * 0.16, py + ph * 0.42] };
+    return { bw, bh: H, scr: [px + b, py + b, pw - 2 * b, ph - 2 * b], sr: 1,
+      body: p => { p.roundRect(px, py, pw, ph, H * 0.012); for (const x of lx) { p.rect(x - 2, py + ph, 4, H - py - ph - 4); p.roundRect(x - pw * 0.09, H - 4, pw * 0.18, 4, 2); } },
+      deco(g, t) {
+        // 屏底的小格：五个角，亮着的那一格跟着点的节拍换
+        const n = 5, cw = (pw - 2 * b) * 0.06, gap = cw * 0.4, x0 = px + pw / 2 - (n * cw + (n - 1) * gap) / 2, cy = py + ph - b - cw * 0.45, on = Math.floor(t / P.tap) % n;
+        for (let i = 0; i < n; i++) { g.save(); g.fillStyle = rgba(C.night, 0.55); g.beginPath(); g.roundRect(x0 + i * (cw + gap), cy - cw * 0.25, cw, cw * 0.5, 1.5); g.fill(); g.lineWidth = 0.8; g.strokeStyle = rgba(C.bone, i === on ? 0.9 : 0.35); g.stroke(); g.restore(); }
+        // 人：头、身子、两条腿；前手伸到屏上，一拍一点
+        const ph0 = (t % P.tap) / P.tap, reach = EASE.sine(clamp(ph0 / 0.25)) * (1 - EASE.sine(clamp((ph0 - 0.55) / 0.3)));
+        const sh = [H * 0.13, H * 0.33], hand = [lerp(H * 0.2, P.hit[0], reach), lerp(H * 0.56, P.hit[1], reach)], el = [lerp(sh[0] + H * 0.02, (sh[0] + hand[0]) / 2, reach), lerp(H * 0.47, (sh[1] + hand[1]) / 2 + H * 0.03, reach)];
+        g.save(); g.fillStyle = C.night2; g.strokeStyle = rgba(C.bone, 0.74); g.lineWidth = 1.4;
+        g.beginPath(); g.arc(H * 0.12, H * 0.22, H * 0.055, 0, Math.PI * 2); g.fill(); g.stroke();
+        g.beginPath(); g.moveTo(H * 0.07, H * 0.31); g.lineTo(H * 0.17, H * 0.31); g.lineTo(H * 0.18, H * 0.62); g.lineTo(H * 0.06, H * 0.62); g.closePath(); g.fill(); g.stroke();
+        seg(g, H * 0.09, H * 0.62, H * 0.08, H); seg(g, H * 0.15, H * 0.62, H * 0.17, H);
+        g.lineWidth = 2.2; g.beginPath(); g.moveTo(sh[0], sh[1]); g.lineTo(el[0], el[1]); g.lineTo(hand[0], hand[1]); g.stroke();
+        g.restore();
+        // 点下去以后漾开的圈
+        const rp = clamp((ph0 - 0.22) / 0.6);
+        if (rp > 0 && rp < 1) for (let k = 0; k < 2; k++) { const q = clamp(rp * 1.3 - k * 0.3); if (q <= 0) continue; g.save(); g.strokeStyle = rgba(C.bone, 0.8 * (1 - q)); g.lineWidth = 1.2; dot(g, P.hit[0], P.hit[1], 3 + q * H * 0.12); g.restore(); }
+      } };
+  },
   // 显示器（16:9）：窄边面板，一根立柱，一块底座
   monitor(H) { return stand(H, 16 / 9, 0.36); },
   // 带鱼屏（21:9）
@@ -197,10 +238,10 @@ export const BELTS = [438, 655, 871];
 const GAP = 58, MARGIN = 360, SPEED = 40;     // 栏距、画外留的余量、带速（像素/秒）
 const LANE_SPEC = [
   ['tablet 184 walk dan', 'phone 186 head jing', 'laptop 148 duet sheng fan', 'classic 172 nod chou', 'monitor 176 liang sheng', 'phone 186 whip fan',
-    'pad 156 kick jing', 'phone 186 point dan', 'wide 148 duet dan chou', 'tablet 184 liang jing', 'classic 172 head dan'],
+    'pad 156 kick jing', 'phone 186 point dan', 'touch 186 duet dan chou', 'tablet 184 liang jing', 'vr 136 liang sheng'],
   ['monitor 176 walk sheng', 'phone 186 liang jing', 'tablet 184 head dan', 'pad 156 duet jing sheng', 'classic 172 whip fan', 'laptop 148 walk dan',
-    'phone 186 nod chou', 'wide 148 duet fan sheng', 'phone 186 point dan', 'tablet 184 kick sheng', 'classic 172 liang fan'],
-  ['laptop 148 liang sheng', 'tablet 184 nod chou', 'phone 186 walk fan', 'wide 148 duet sheng jing', 'classic 172 liang jing', 'monitor 176 walk chou',
+    'phone 186 nod chou', 'touch 200 duet fan sheng', 'phone 186 point dan', 'tablet 184 kick sheng', 'classic 172 liang fan'],
+  ['laptop 148 liang sheng', 'tablet 184 nod chou', 'phone 186 walk fan', 'wide 148 duet sheng jing', 'vr 136 kick jing', 'touch 200 walk chou',
     'phone 186 head sheng', 'pad 156 point dan', 'phone 186 kick jing', 'tablet 184 whip fan', 'classic 172 nod dan'],
 ];
 const LANES = LANE_SPEC.map((spec, li) => {
@@ -254,15 +295,19 @@ function stamp(c, B, ix, iy, blur, a) {
 }
 // 一台设备画进它的卡片：机身 → 屏里的戏 → 屏沿 → 细节 → 外轮廓
 function paint(g, it, t) {
-  const { D, body } = it, [sx, sy, sw, sh] = D.scr, VW = (VH * sw) / sh;
+  const { D, body } = it, views = D.views || [{ r: D.scr }];
+  const edge = (g, { r: [x, y, w, h], oval }) => { g.beginPath(); if (oval) g.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); else g.roundRect(x, y, w, h, D.sr); };
   g.fillStyle = C.night2; g.fill(body);
-  g.save(); g.beginPath(); g.roundRect(sx, sy, sw, sh, D.sr); g.clip();
-  g.translate(sx, sy); g.scale(sh / VH, sh / VH);
-  play(g, t, VW, it.clip);
-  g.restore();
+  for (const v of views) {
+    const [sx, sy, sw, sh] = v.r;
+    g.save(); edge(g, v); g.clip();
+    g.translate(sx, sy); g.scale(sh / VH, sh / VH);
+    play(g, t, (VH * sw) / sh, it.clip);
+    g.restore();
+  }
   g.lineJoin = 'round'; g.lineCap = 'round';
-  g.strokeStyle = rgba(C.bone, 0.16); g.lineWidth = 1; g.beginPath(); g.roundRect(sx, sy, sw, sh, D.sr); g.stroke();
-  g.strokeStyle = rgba(C.bone, 0.5); g.lineWidth = 1.1; D.deco(g);
+  g.strokeStyle = rgba(C.bone, 0.16); g.lineWidth = 1; for (const v of views) { edge(g, v); g.stroke(); }
+  g.strokeStyle = rgba(C.bone, 0.5); g.lineWidth = 1.1; D.deco(g, t);
   g.strokeStyle = rgba(C.bone, 0.74); g.lineWidth = 1.4; g.stroke(body);
 }
 

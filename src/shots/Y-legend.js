@@ -82,12 +82,14 @@ function scene(c, ctx, st) {
     for (const key of ['neck', 'handFront', 'handBack']) { const top = project(A[key], r.m, L); rod(c, [top[0], top[1] + off], [FOOT_DAN[key][0], FOOT_DAN[key][1] + off], { alpha: st.rods }); }
   }
 }
-const CAP = (c, s, a) => text(c, s, 150, 980 - 12 * (1 - a), { size: 36, color: C.ink, tracking: 0.04, alpha: a });
-const SRC = (c, s, a) => label(c, s, 152, 1026, { size: 17, color: rgba(C.ink, 0.6), alpha: a });
+// 字幕在左半边竖向居中（第七轮：原来压在左下角，左上一大片空着），长句在 BREAK 那几个字之后折成两行，不碰右边的旦
+const BREAK = { a: '瓦舍里', b: '雕刻，' };
+const CAP = (c, s, br, a) => { const i = s.indexOf(br) + br.length; [s.slice(0, i), s.slice(i)].forEach((l, k) => text(c, l, 150, 500 + 56 * k - 12 * (1 - a), { size: 36, color: C.ink, tracking: 0.04, alpha: a })); };
+const SRC = (c, s, a) => label(c, s, 152, 602, { size: 17, color: rgba(C.ink, 0.6), alpha: a });
 function drawY2(c, ctx, u) {
   scene(c, ctx, danState(u));
-  CAP(c, tx('Y2', 'a'), win(u, 0.9, 4.7, 0.45)); SRC(c, tx('Y2', 'srcA'), win(u, 1.3, 4.7, 0.45));
-  CAP(c, tx('Y2', 'b'), win(u, 5.1, 9.75, 0.45)); SRC(c, tx('Y2', 'srcB'), win(u, 5.5, 9.75, 0.45));
+  CAP(c, tx('Y2', 'a'), BREAK.a, win(u, 0.9, 4.7, 0.45)); SRC(c, tx('Y2', 'srcA'), win(u, 1.3, 4.7, 0.45));
+  CAP(c, tx('Y2', 'b'), BREAK.b, win(u, 5.1, 9.75, 0.45)); SRC(c, tx('Y2', 'srcB'), win(u, 5.5, 9.75, 0.45));
 }
 
 // S1 起手接着画的那一帧：Y2 收住的样子（字幕已经退掉）

@@ -47,6 +47,15 @@ const VILLAGES_M = [
   { x: 280, z: 1080, rows: 2, n: 4 }, { x: -1020, z: 1120, rows: 1, n: 5 }, { x: 140, z: -1020, rows: 2, n: 4 },
   { x: -1150, z: 300, rows: 1, n: 4 }, { x: 1250, z: 520, rows: 2, n: 3 },
 ];
+// 城外成片的林子（米）：中心、东西半径 rx、南北半径 rz、松树占几成。城四角外各一片，远处再撒几片
+const FORESTS_M = [
+  { x: 360, z: -300, rx: 95, rz: 60, pine: 0.8 }, { x: -320, z: -250, rx: 70, rz: 85, pine: 0.7 },
+  { x: -300, z: 250, rx: 80, rz: 55, pine: 0.75 }, { x: 330, z: 230, rx: 90, rz: 55, pine: 0.8 },
+  { x: 720, z: -700, rx: 150, rz: 90, pine: 0.85 }, { x: -760, z: -820, rx: 130, rz: 110, pine: 0.8 },
+  { x: 760, z: 360, rx: 110, rz: 70, pine: 0.7 }, { x: -820, z: 520, rx: 120, rz: 80, pine: 0.75 },
+  { x: 300, z: -800, rx: 90, rz: 70, pine: 0.8 }, { x: -280, z: 980, rx: 120, rz: 60, pine: 0.7 },
+  { x: -160, z: 540, rx: 75, rz: 60, pine: 0.75 }, { x: 210, z: 500, rx: 70, rz: 55, pine: 0.8 },
+];
 // 村屯连到大路上的小路
 const SPURS_M = [[[-340, 405], [25, 420]], [[-330, -455], [-20, -470]], [[430, -405], [600, 18]], [[520, 345], [600, 18]], [[960, -65], [960, 6]],
   [[-980, -345], [-980, 10]], [[280, 1095], [40, 1100]], [[-1150, 315], [-1150, 37]], [[140, -1005], [20, -1000]], [[1250, 535], [1250, -26]]];
@@ -252,6 +261,15 @@ export function world() {
   }
   // 零散的树
   for (let k = 0; k < 160; k++) { const x = S(-1900 + 3800 * R()), z = S(-1900 + 3800 * R()); if (!inTown(x, z, 10) && !nearRiver(x, z, S(8)) && !nearRoad(x, z, S(5)) && !inVillage(x, z)) trees.push({ x, z, h: S(10 + 8 * R()), k: R() < 0.7 ? 'poplar' : 'elm' }); }
+  // 城外成片的林子（第七轮加，免得城外光秃秃）：樟子松为主，夹杨树、榆树。用自己的种子，上面的布局一棵不动
+  {
+    const F = rng(2611);
+    for (const f of FORESTS_M) for (let gx = -f.rx; gx <= f.rx; gx += 8) for (let gz = -f.rz; gz <= f.rz; gz += 8) {
+      const x = S(f.x + gx + 5 * (F() - 0.5)), z = S(f.z + gz + 5 * (F() - 0.5)), e = Math.hypot(gx / f.rx, gz / f.rz), pine = F() < f.pine;
+      if (e > 1 - 0.25 * F() || F() < 0.12 || inTown(x, z, 20) || nearRiver(x, z, S(10)) || nearRoad(x, z, S(6)) || inVillage(x, z)) continue;
+      trees.push({ x, z, h: S(pine ? 10 + 6 * F() : 13 + 7 * F()), k: pine ? 'pine' : F() < 0.6 ? 'poplar' : 'elm' });
+    }
+  }
   // 田埂：东西、南北两组直线，每 150 米一道，切成 50 米一截，穿城、过河、进屯的截掉
   const step = 50;
   for (const ax of ['x', 'z']) for (let c = -1800; c <= 1800; c += 150) {
