@@ -1,5 +1,5 @@
 // 尾声「新屏」的画具：画面正中一块大窗演大屏皮影戏；大窗背后、左右两侧是一面设备墙——平板、几种手机、笔记本、
-// 显示器、VR 头显、有人在点的交互大屏的线框，每块屏里演一小段皮影。设备立在三条传送带上（带面是三条细线，和大窗的上沿、下沿对齐），一起往右走：
+// 显示器、VR 头显、有人在点的交互大屏、有人站在里面的环幕的线框，每块屏里演一小段皮影。设备立在三条传送带上（带面是三条细线，和大窗的上沿、下沿对齐），一起往右走：
 // 左边的从画外进来，走到大窗边上由清楚变虚、变淡，隐没在大窗后面；从大窗右边出来时反过来，由虚变实，再走出画外。
 //
 // 画法：
@@ -219,6 +219,81 @@ const KIND = {
         if (rp > 0 && rp < 1) for (let k = 0; k < 2; k++) { const q = clamp(rp * 1.3 - k * 0.3); if (q <= 0) continue; g.save(); g.strokeStyle = rgba(C.bone, 0.8 * (1 - q)); g.lineWidth = 1.2; dot(g, P.hit[0], P.hit[1], 3 + q * H * 0.12); g.restore(); }
       } };
   },
+  // 环幕：一座半包围的弧形幕（约 190°），地台上站着一个人。真透视、接近平视（俯角约 9°，镜头比幕的上沿略高）：
+  // 上沿、下沿都是椭圆弧，正中离得远、两端离得近；幕有 10 厘米厚，上沿多一圈窄窄的顶面、两端露出截面，看得出它朝哪边弯。
+  // 人和幕用同一套投影，个头按米算（半径 2.6 米、幕高 3 米，人 1.72 米）。
+  // 幕里的戏先画成一整张展开的长卷（宽高比 = 弧长 : 幕高），再切成竖条一条条贴到弧面上。
+  cave(H) {
+    const R = 2.6, TK = 0.1, HS = 3, TH = Math.PI * 0.53, PITCH = 0.15, DIST = 12, FOV = 10, N = 40, VWC = (VH * 2 * TH * R) / HS;
+    const sp = Math.sin(PITCH), cp = Math.cos(PITCH), cam = [0, 1.5 + DIST * sp, DIST * cp];
+    const proj = ([x, y, z]) => { const qx = x - cam[0], qy = y - cam[1], qz = z - cam[2], d = -qy * sp - qz * cp; return [(FOV * qx) / d, (-FOV * (qy * cp - qz * sp)) / d]; };
+    const rim = (th, y, r = R) => [r * Math.sin(th), y, -r * Math.cos(th)], ths = Array.from({ length: N + 1 }, (_, i) => -TH + (2 * TH * i) / N);
+    const raw = ths.flatMap(th => [proj(rim(th, HS)), proj(rim(th, HS, R + TK)), proj(rim(th, -0.12)), proj(rim(th, 0, R + TK))]);
+    const x0 = Math.min(...raw.map(p => p[0])), y0 = Math.min(...raw.map(p => p[1])), k = H / (Math.max(...raw.map(p => p[1])) - y0);
+    const P = w => { const p = proj(w); return [(p[0] - x0) * k, (p[1] - y0) * k]; };
+    const bw = Math.round((Math.max(...raw.map(p => p[0])) - x0) * k), top = ths.map(th => P(rim(th, HS))), bot = ths.map(th => P(rim(th, 0)));
+    const topO = ths.map(th => P(rim(th, HS, R + TK))), lip = [P(rim(-TH, -0.12)), P(rim(TH, -0.12))], ph0 = Math.max(...ths.map((_, i) => bot[i][1] - top[i][1]));
+    const ends = [-TH, TH].map(th => [P(rim(th, HS)), P(rim(th, HS, R + TK)), P(rim(th, 0, R + TK)), P(rim(th, 0))]);
+    const shape = (g, pts) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); };
+    // 人：背对镜头站在圆心偏右一点，面朝幕。先画两只胳膊（右手隔一阵抬起来朝幕上指一指，指出去的胳膊在身子后面），再画身子和头
+    const man = (g, t) => {
+      const fx = 0.45, fz = -0.35, ph = (t % 7) / 7, up = EASE.sine(clamp(ph / 0.2)) * (1 - EASE.sine(clamp((ph - 0.6) / 0.25)));
+      const Q = (x, y, z = 0) => P([fx + x, y, fz + z]), m = Math.hypot(...[0, 1].map(i => Q(1, 1)[i] - Q(0, 1)[i]));   // 每米多少像素
+      g.save(); g.lineJoin = 'round'; g.lineCap = 'round';
+      const limb = pts => {
+        const path = () => { g.beginPath(); pts.forEach((w, i) => { const q = Q(...w); if (i) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]); }); };
+        path(); g.strokeStyle = rgba(C.bone, 0.74); g.lineWidth = 0.085 * m + 2.4; g.stroke();
+        path(); g.strokeStyle = C.night2; g.lineWidth = 0.085 * m; g.stroke();
+      };
+      limb([[-0.19, 1.38], [-0.235, 1.11], [-0.215, 0.86]]);
+      limb([[0.19, 1.38], [lerp(0.235, 0.29, up), lerp(1.11, 1.36, up), lerp(0, -0.25, up)], [lerp(0.215, 0.38, up), lerp(0.86, 1.62, up), lerp(0, -0.5, up)]]);
+      // 身子：一条闭合的轮廓，右半边写出来、左半边照镜像。圆肩，收腰，两条腿中间留一道缝
+      const half = [[0.045, 1.5], [0.06, 1.455, 0.13, 1.45], [0.2, 1.39, 0.235, 1.36], [0.205, 1.25], [0.15, 1.02, 0.165, 1.14], [0.165, 0.9, 0.17, 0.96],
+        [0.105, 0.06, 0.155, 0.48], [0.115, 0], [0.03, 0], [0.012, 0.8, 0.03, 0.42]];
+      const to = (x, y, c) => { const e = Q(x, y); if (!c) return g.lineTo(e[0], e[1]); const q = Q(...c); g.quadraticCurveTo(q[0], q[1], e[0], e[1]); };
+      g.beginPath(); g.moveTo(...Q(half[0][0], half[0][1]));
+      for (let i = 1; i < half.length; i++) { const [x, y, cx, cy] = half[i]; to(x, y, cx === undefined ? null : [cx, cy]); }
+      const n = half.length - 1; to(-half[n][0], half[n][1]);
+      for (let i = n; i > 0; i--) { const [, , cx, cy] = half[i]; to(-half[i - 1][0], half[i - 1][1], cx === undefined ? null : [-cx, cy]); }
+      g.closePath();
+      g.fillStyle = C.night2; g.fill(); g.strokeStyle = rgba(C.bone, 0.74); g.lineWidth = 1.2; g.stroke();
+      // 头：后脑勺，略扁的椭圆
+      const hd = Q(0, 1.6);
+      g.beginPath(); g.ellipse(hd[0], hd[1], 0.085 * m, 0.105 * m, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.restore();
+    };
+    const body = p => { top.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y))); for (let i = N; i >= 0; i--) p.lineTo(bot[i][0], bot[i][1]); p.closePath(); };
+    return { bw, bh: H, scr: [0, 0, bw, H], sr: 1, body,
+      // 幕里的戏：展开的长卷画进一张离屏层（高按弧面上最高的那一条、乘输出倍数），一条条贴上去
+      screen(g, t, clip) {
+        const s = g.getTransform().a, h = Math.ceil(ph0 * s), w = Math.ceil((h * VWC) / VH), L = flat(w, h), f = L.c;
+        f.setTransform(h / VH, 0, 0, h / VH, 0, 0); play(f, t, VWC, clip);
+        for (let i = 0; i < N; i++) {
+          // 每条用左上、右上、左下三个角定仿射；下沿比上沿弯得厉害，条的右下角会够不到下沿，所以往下多伸一点（伸出去的让地台盖住）
+          const u0 = (w * i) / N, du = w / N, a = top[i], b = top[i + 1], c = bot[i], ov = i < N - 1 ? 1 : 0;
+          const st = 1.02 + Math.max(0, bot[i + 1][1] - (c[1] + b[1] - a[1])) / (c[1] - a[1]);
+          g.save(); g.transform((b[0] - a[0]) / du, (b[1] - a[1]) / du, ((c[0] - a[0]) * st) / h, ((c[1] - a[1]) * st) / h, a[0], a[1]);
+          g.drawImage(L.cv, u0, 0, Math.min(du + ov, w - u0), h, 0, 0, Math.min(du + ov, w - u0), h); g.restore();
+        }
+        // 弧面朝两边转开，越到两端越暗一点，曲面才看得出来
+        const gr = g.createLinearGradient(top[0][0], 0, top[N][0], 0);
+        ths.forEach((th, i) => gr.addColorStop(clamp((top[i][0] - top[0][0]) / (top[N][0] - top[0][0])), rgba(C.night, 0.3 * Math.sin(th) ** 2)));
+        g.save(); const p = new Path2D(); body(p); g.fillStyle = gr; g.fill(p); g.restore();
+      },
+      // 地台：幕脚下的半圆，前沿一道厚度；幕上的光照下来，靠幕脚亮、往前暗。再画幕的厚度：上沿一圈顶面、两端的截面
+      deco(g) {
+        g.save(); g.fillStyle = C.night2; g.strokeStyle = rgba(C.bone, 0.4); g.lineWidth = 1;
+        g.beginPath(); bot.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.lineTo(lip[1][0], lip[1][1]); g.lineTo(lip[0][0], lip[0][1]); g.closePath(); g.fill();
+        const spill = g.createLinearGradient(0, bot[N / 2][1], 0, bot[0][1]);
+        spill.addColorStop(0, rgba(C.bone, 0.2)); spill.addColorStop(1, rgba(C.bone, 0.04));
+        g.fillStyle = spill; g.fill(); g.stroke();
+        seg(g, bot[0][0], bot[0][1], bot[N][0], bot[N][1]);
+        g.strokeStyle = rgba(C.bone, 0.6); g.lineWidth = 1;
+        for (const q of [[...top, ...[...topO].reverse()], ...ends]) { shape(g, q); g.fillStyle = C.night2; g.fill(); g.fillStyle = rgba(C.bone, 0.1); g.fill(); g.stroke(); }
+        g.restore();
+      },
+      front: man };
+  },
   // 显示器（16:9）：窄边面板，一根立柱，一块底座
   monitor(H) { return stand(H, 16 / 9, 0.36); },
   // 带鱼屏（21:9）
@@ -233,14 +308,15 @@ function stand(H, ar, foot) {
 
 // ---------- 传送带 ----------
 // 三条带面：上沿和大窗上沿差一行（立在带上的设备顶齐大窗上沿），最下一条就是大窗的下沿。设备底边立在带面上，
+// 环幕在中间那条带上，排在收尾那段话出来的时候从左边走进画面、清楚地停几秒（排在别处会一直被大窗挡着或虚着）。
 // 一条带上的设备之间留同样的间距（瑞士版式的栏距），整条带首尾相接成一个圈，圈长比画面宽出一台设备，绕回来的那一下在画外。
 export const BELTS = [438, 655, 871];
 const GAP = 58, MARGIN = 360, SPEED = 40;     // 栏距、画外留的余量、带速（像素/秒）
 const LANE_SPEC = [
   ['tablet 184 walk dan', 'phone 186 head jing', 'laptop 148 duet sheng fan', 'classic 172 nod chou', 'monitor 176 liang sheng', 'phone 186 whip fan',
     'pad 156 kick jing', 'phone 186 point dan', 'touch 186 duet dan chou', 'tablet 184 liang jing', 'vr 136 liang sheng'],
-  ['monitor 176 walk sheng', 'phone 186 liang jing', 'tablet 184 head dan', 'pad 156 duet jing sheng', 'classic 172 whip fan', 'laptop 148 walk dan',
-    'phone 186 nod chou', 'touch 200 duet fan sheng', 'phone 186 point dan', 'tablet 184 kick sheng', 'classic 172 liang fan'],
+  ['monitor 176 walk sheng', 'phone 186 liang jing', 'tablet 184 head dan', 'pad 156 duet jing sheng', 'laptop 148 walk dan',
+    'phone 186 nod chou', 'touch 200 duet fan sheng', 'cave 168 duet dan jing', 'phone 186 point dan', 'tablet 184 kick sheng', 'classic 172 liang fan'],
   ['laptop 148 liang sheng', 'tablet 184 nod chou', 'phone 186 walk fan', 'wide 148 duet sheng jing', 'vr 136 kick jing', 'touch 200 walk chou',
     'phone 186 head sheng', 'pad 156 point dan', 'phone 186 kick jing', 'tablet 184 whip fan', 'classic 172 nod dan'],
 ];
@@ -298,7 +374,8 @@ function paint(g, it, t) {
   const { D, body } = it, views = D.views || [{ r: D.scr }];
   const edge = (g, { r: [x, y, w, h], oval }) => { g.beginPath(); if (oval) g.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); else g.roundRect(x, y, w, h, D.sr); };
   g.fillStyle = C.night2; g.fill(body);
-  for (const v of views) {
+  if (D.screen) D.screen(g, t, it.clip);
+  else for (const v of views) {
     const [sx, sy, sw, sh] = v.r;
     g.save(); edge(g, v); g.clip();
     g.translate(sx, sy); g.scale(sh / VH, sh / VH);
@@ -306,9 +383,17 @@ function paint(g, it, t) {
     g.restore();
   }
   g.lineJoin = 'round'; g.lineCap = 'round';
-  g.strokeStyle = rgba(C.bone, 0.16); g.lineWidth = 1; for (const v of views) { edge(g, v); g.stroke(); }
+  g.strokeStyle = rgba(C.bone, 0.16); g.lineWidth = 1; if (!D.screen) for (const v of views) { edge(g, v); g.stroke(); }
   g.strokeStyle = rgba(C.bone, 0.5); g.lineWidth = 1.1; D.deco(g, t);
   g.strokeStyle = rgba(C.bone, 0.74); g.lineWidth = 1.4; g.stroke(body);
+  D.front?.(g, t);
+}
+// 环幕那张展开的长卷：按像素尺寸缓存一张离屏层，每次用之前清空
+const FLAT = new Map();
+function flat(w, h) {
+  const key = w + 'x' + h;
+  if (!FLAT.has(key)) FLAT.set(key, layer(w, h));
+  const L = FLAT.get(key); fresh(L, w, h); L.c.imageSmoothingQuality = 'high'; return L;
 }
 
 // 设备离大窗边多近：0 = 还远（清楚），1 = 已经隐没（看不见了）。左半边的看它右沿到大窗左沿，右半边的看它左沿到大窗右沿

@@ -12,18 +12,19 @@
 // 待机的小动作（灯焰、呼吸、大窗里的一轮轮戏、传送带和屏里的小戏）按 ctx.t 走，段内接缝不跳。
 import { clamp, lerp, ramp, win, EASE, hash } from '../engine/time.js';
 import { C, W, H, CX, rgba } from '../engine/tokens.js';
-import { text, label, overlay } from '../engine/paint.js';
+import { text, label, overlay, measure } from '../engine/paint.js';
 import { cloth, flame } from '../engine/light.js';
 import { stage, rod, project, POSE_STAND, STAND, LAMP, ROD_FOOT } from '../art/stage.js';
 import { mixCam } from '../engine/space.js';
 import { backstage, performer, rod3 } from '../art/backstage.js';
 import { drawTown } from '../art/R1-iso.js';
 import { caption } from '../art/bench.js';
-import { seqById, shotStarts, shotById } from '../plan.js';
-import { winRect, bigWindow, wall, cycle, LIANG, POINT, KICK, ANTIC } from '../art/Z-screens.js';
+import { seqById, shotStarts, shotById, toReal, Z3_KEYS } from '../plan.js';
+import { winRect, bigWindow, wall, cycle, LIANG, POINT, KICK, ANTIC, WIN } from '../art/Z-screens.js';
 
 const SEQ = seqById('Z'), T = shotStarts(SEQ);
 const tx = (shot, key) => shotById(shot).text[key];
+const Z3S = shotById('Z3');
 const shade = (c, a, col = C.night) => { if (a > 0) { c.fillStyle = a >= 0.999 && col === '#000' ? '#000' : rgba(col, a); c.fillRect(0, 0, W, H); } };
 
 // ---------- Z1 看戏的人少了 ----------
@@ -95,10 +96,13 @@ function drawZ2(c, ctx, u) {
 // 接 Z2 末帧那一片亮：武生从灯那边落回布上（影子由大而虚变小变实，和 Y1 退场反着来），三根签插上来。
 // 然后整块亮子缩成画面正中一块大窗（src/art/Z-screens.js 的 WIN，约占画面三分之一），里面接着演：武生一轮轮亮相、
 // 指、踢腿（按 ctx.t 循环，不受字幕 hold 放慢）。大窗缩进去的时候，背后两侧的设备墙露出来——平板、手机、笔记本、
-// 显示器立在三条传送带上往右走，每块屏里演一段不同的小戏；走到大窗边上虚掉、淡掉，隐没在大窗后面。
-// 字幕两句写在大窗上方，不压窗。看戏人的剪影拿掉了：布缩成窗以后，窗外是暗的，暗色剪影站不住。
+// 显示器、VR 头显、交互大屏、环幕立在三条传送带上往右走，每块屏里演一段不同的小戏；走到大窗边上虚掉、淡掉，隐没在大窗后面。
+// 收尾那段话排在大窗里武生左边空着的布上（第九轮用户定的，原来两句置顶、带出处小字）。看戏人的剪影拿掉了：布缩成窗以后，窗外是暗的，暗色剪影站不住。
 const Z3_IN = [0.4, 2.4], Z3_SHRINK = [2.7, 4.7];
-const Z3W = { a: [4.5, 7.5], d: [7.8, 10.8] };
+const Z3W = [4.5, 10.8];
+// 那段话照用户给的四行排（两段各两行，没有只剩几个字的短行），断在这几处后面。字是屏幕坐标、画在大窗上面一层，
+// 踢腿、指出去的手偶尔扫过字底下不要紧（用户定的）。字照声明卡的打字机一个个吐出来（时刻是 plan.js 的 Z3_KEYS），细光标跟着走
+const Z3_BREAK = ['提出，', '水平。', '皮影戏，'], Z3_PARA = 2, Z3_TXT = { x: WIN.x + 40, size: 30, lh: 52, gap: 22, cy: WIN.y + WIN.h / 2 - 14 };
 // 大窗里武生的一轮戏：亮相 → 收 → 指 → 收 → 踢腿 → 收，12 秒一轮
 const BIG = { P: 12, K: [[0, {}], [0.05, {}], [0.13, LIANG, EASE.settle], [0.28, LIANG, EASE.linear], [0.38, {}, EASE.draw], [0.43, {}],
   [0.5, POINT, EASE.enter], [0.62, POINT, EASE.linear], [0.7, {}, EASE.draw], [0.75, {}], [0.79, ANTIC, EASE.sine], [0.83, KICK, EASE.enter],
@@ -121,9 +125,23 @@ function drawZ3(c, ctx, u) {
   const k = ramp(u, Z3_SHRINK[0], Z3_SHRINK[1], EASE.draw), R = winRect(k), pose = bigPose(ctx.t, ramp(u, 3.2, 4.8, EASE.sine));
   if (k > 0) wall(c, ctx, R, ramp(u, 3.0, 4.7, EASE.sine));
   bigWindow(c, ctx, R, k, g => z3Stage(g, ctx, u, pose));
-  // 两句（依次换下去）写在大窗上方居中：数字化的老戏 → 国家「十五五」规划里的数字非遗。每句的停留由 plan.js 的 hold 拉够
-  for (const key of ['a', 'd']) text(c, tx('Z3', key), CX, 158, { size: 34, color: C.bone, align: 'center', tracking: 0.03, alpha: win(u, Z3W[key][0], Z3W[key][1], 0.4) });
-  label(c, tx('Z3', 'src'), CX, 202, { size: 17, color: rgba(C.bone, 0.55), align: 'center', alpha: win(u, Z3W.a[0] + 0.4, Z3W.d[1], 0.45) });
+  // 收尾那段话：四行，整块在大窗里竖着居中，按实际秒逐字打出来，打完停着，到时候淡出；停留由 plan.js 的 hold 拉够
+  if (u < Z3W[0]) return;
+  const out = 1 - ramp(u, Z3W[1] - 0.4, Z3W[1], EASE.sine), r = toReal(Z3S, u) - toReal(Z3S, Z3W[0]), n = Z3_KEYS.filter(at => at <= r).length;
+  if (out <= 0 || !n) return;
+  const lines = [], s = tx('Z3', 'd'); let i = 0;
+  for (const br of Z3_BREAK) { const j = s.indexOf(br, i) + br.length; lines.push(s.slice(i, j)); i = j; }
+  lines.push(s.slice(i));
+  const { x, size, lh, gap, cy } = Z3_TXT, h = (lines.length - 1) * lh + gap, y0 = cy - h / 2 + size * 0.35, tr = 0.02;
+  let off = 0, caret = null;
+  lines.forEach((l, k) => {
+    const len = [...l].length, m = clamp(n - off, 0, len), y = y0 + k * lh + (k >= Z3_PARA ? gap : 0); off += len;
+    if (!m) return;
+    text(c, l, x, y, { size, color: C.ink, tracking: tr, alpha: out, p: m / len });
+    caret = [x + measure(c, [...l].slice(0, m).join(''), size, 'kai', tr) + 4, y];
+  });
+  const done = Z3_KEYS.at(-1) + 0.12, blink = r < done || ((r - done) % 0.36) < 0.2;
+  if (caret && blink) { c.fillStyle = rgba(C.ink, 0.85 * out); c.fillRect(caret[0], caret[1] - size * 0.82, 2, size * 0.98); }
 }
 
 // ---------- Z4 片名 ----------
