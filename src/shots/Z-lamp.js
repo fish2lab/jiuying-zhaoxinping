@@ -114,17 +114,21 @@ function bigPose(t, env) {
   for (const k of Object.keys(p)) out[k] = lerp(POSE_STAND[k] || 0, p[k], env);
   return out;
 }
-function z3Stage(c, ctx, u, pose) {
+// 大窗里武生往右让开多少（舞台坐标，大窗里缩成约 0.58 倍）：踢出去的脚尖也碰不到左边那段话最长的一行。
+// Z3 里随大窗缩小一起挪过去，Z4 随大窗放大挪回片头的站位，两头的镜头接口不跳
+const SHIFT = 280;
+function z3Stage(c, ctx, u, pose, dx) {
   const inn = ramp(u, Z3_IN[0], Z3_IN[1], EASE.settle), rods = ramp(u, Z3_IN[1] - 0.5, Z3_IN[1] + 0.5, EASE.enter);
-  const r = stage(c, ctx, { pose, d: 0.62 * (1 - inn), alpha: clamp(inn * 1.6) });
+  const r = stage(c, ctx, { pose, d: 0.62 * (1 - inn), alpha: clamp(inn * 1.6), root: { ...STAND, x: STAND.x + dx } });
   if (rods <= 0) return;
   const off = 520 * (1 - rods);
-  for (const key of ['neck', 'handFront', 'handBack']) { const top = project(r.anchors[key], r.m, r.L); rod(c, [top[0], top[1] + off], [ROD_FOOT[key][0], ROD_FOOT[key][1] + off]); }
+  for (const key of ['neck', 'handFront', 'handBack']) { const top = project(r.anchors[key], r.m, r.L); rod(c, [top[0], top[1] + off], [ROD_FOOT[key][0] + dx, ROD_FOOT[key][1] + off]); }
 }
 function drawZ3(c, ctx, u) {
   const k = ramp(u, Z3_SHRINK[0], Z3_SHRINK[1], EASE.draw), R = winRect(k), pose = bigPose(ctx.t, ramp(u, 3.2, 4.8, EASE.sine));
   if (k > 0) wall(c, ctx, R, ramp(u, 3.0, 4.7, EASE.sine));
-  bigWindow(c, ctx, R, k, g => z3Stage(g, ctx, u, pose));
+  const dx = SHIFT * ramp(u, Z3_SHRINK[0], Z3_SHRINK[1], EASE.draw);
+  bigWindow(c, ctx, R, k, g => z3Stage(g, ctx, u, pose, dx));
   // 收尾那段话：四行，整块在大窗里竖着居中，按实际秒逐字打出来，打完停着，到时候淡出；停留由 plan.js 的 hold 拉够
   if (u < Z3W[0]) return;
   const out = 1 - ramp(u, Z3W[1] - 0.4, Z3W[1], EASE.sine), r = toReal(Z3S, u) - toReal(Z3S, Z3W[0]), n = Z3_KEYS.filter(at => at <= r).length;
@@ -152,7 +156,8 @@ function drawZ4(c, ctx, u) {
   const D = SEQ.shots.find(s => s.id === 'Z4').dur;
   const k = 1 - ramp(u, Z4_GROW[0], Z4_GROW[1], EASE.draw), R = winRect(k), pose = bigPose(ctx.t, 1 - ramp(u, 0, 2.0, EASE.sine));
   if (k > 0) wall(c, ctx, R, 1 - ramp(u, 0.6, 2.0, EASE.sine));
-  bigWindow(c, ctx, R, k, g => stage(g, ctx, { pose, rods: { neck: 1, handFront: 1, handBack: 1 } }));
+  const dx = SHIFT * (1 - ramp(u, 0, 2.0, EASE.sine)), foot = key => ({ alpha: 1, foot: [ROD_FOOT[key][0] + dx, ROD_FOOT[key][1]] });
+  bigWindow(c, ctx, R, k, g => stage(g, ctx, { pose, root: { ...STAND, x: STAND.x + dx }, rods: { neck: foot('neck'), handFront: foot('handFront'), handBack: foot('handBack') } }));
   text(c, tx('Z4', 'a'), 150, 770, { size: 40, color: C.ink, tracking: 0.04, p: ramp(u, 2.5, 4.8, EASE.linear) });
   const inn = ramp(u, 4.6, 6.0, EASE.sine);
   if (inn > 0) {
