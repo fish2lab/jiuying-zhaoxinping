@@ -193,7 +193,7 @@ export async function loadSongs(cueList, base) {
   const files = [...new Set(cueList.filter(c => INSTR[c[1]]?.rec).map(c => c[2].file))];
   await Promise.all(files.map(async f => {
     try {
-      const r = await fetch(new URL(f, base));
+      const r = await fetch(typeof base === 'function' ? base(f) : new URL(f, base));
       if (!r.ok || r.status === 204) return;
       const ab = await r.arrayBuffer(); if (!ab.byteLength) return;
       SONGS.set(f, await new OfflineAudioContext(2, 1, 44100).decodeAudioData(ab));

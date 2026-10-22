@@ -2,9 +2,10 @@
 //   node tools/font.mjs   需要 fonts/LXGWWenKai-Regular.ttf（完整字体不进仓库；从 https://github.com/lxgw/LxgwWenKai 取）
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import subsetFont from 'subset-font';
 import { SEQS, ROUNDS } from '../src/plan.js';
-const ROOT = resolve(new URL('..', import.meta.url).pathname), src = resolve(ROOT, 'fonts/LXGWWenKai-Regular.ttf');
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url))), src = resolve(ROOT, 'fonts/LXGWWenKai-Regular.ttf');
 if (!existsSync(src)) { console.error('缺 fonts/LXGWWenKai-Regular.ttf'); process.exit(2); }
 const strings = [JSON.stringify(SEQS), JSON.stringify(ROUNDS), '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ（）《》「」·，。、：；！？—()=+×/ '];
 const chars = [...new Set(strings.join(''))].join('');

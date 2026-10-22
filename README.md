@@ -4,11 +4,11 @@
 
 - 设计文档：[叙事与分镜.md](叙事与分镜.md)
 - 播放：`npm install && npm run dev`，打开 http://127.0.0.1:5175/ （`?cut=full` 看全片动态分镜，`?t=17.5` 跳到片名，`?t=7.5` 看那一刀）
-- 离线：`npm run build` 后双击 `dist/index.html`
+- 离线：`npm run build` 后双击 `dist/index.html`（唱段退回合成锣鼓）；`node tools/build.mjs --songs` 把 `refs/audio/` 的录音也内联进去，双击打开就是真唱
 - 抽帧：`npm run frames -- --grid 36`；整帧：`npm run frames -- --at 6.2`
 - 验收：`npm run check`（确定性、2001 那一刀、首尾同一个像素、每个镜头接口连着拍；Playwright 自带的浏览器版本对不上时设 `CHROMIUM=/opt/pw-browsers/chromium` 之类的路径）
-- 出片：`npm run render`（要 ffmpeg）→ `out/ying-poc.mp4`
-- 改了字幕：`npm run font`（需要完整的 `fonts/LXGWWenKai-Regular.ttf`，不进仓库）和 `npm run board`
+- 出片：`npm run render`（要 ffmpeg 和 `npx playwright install chromium`）→ `out/ying-poc.mp4`；4K 加 `-- --scale 2`
+- 改了字幕：`npm run font`（读仓库里完整的 `fonts/LXGWWenKai-Regular.ttf`）和 `npm run board`
 
 | 目录 | 内容 |
 |---|---|

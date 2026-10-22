@@ -67,8 +67,10 @@ window.__film = {
   songs: [],   // 读到了的录音（空 = 用合成锣鼓顶上）
 };
 
-// 录音（R4c 的唱段）经开发服务器的 /refs/ 读；file:// 打开的单文件读不到，直接退回合成，不去碰网络
-const songs = location.protocol === 'file:' ? Promise.resolve([]) : loadSongs(CUES, new URL('refs/', document.baseURI)).catch(() => []);
+// 录音（R4c 的唱段）经开发服务器的 /refs/ 读；`build --songs` 打出的单文件把录音内联在 __REFS 里；
+// 别的 file:// 单文件读不到，直接退回合成，不去碰网络
+const songs = window.__REFS ? loadSongs(CUES, f => window.__REFS[f]).catch(() => [])
+  : location.protocol === 'file:' ? Promise.resolve([]) : loadSongs(CUES, new URL('refs/', document.baseURI)).catch(() => []);
 
 const fontURL = window.__FONT_URL || new URL('fonts/wenkai-subset.woff2', document.baseURI).href;
 const font = new FontFace('LXGW WenKai', `url(${fontURL})`).load().then(f => document.fonts.add(f)).catch(e => console.warn('font', e));

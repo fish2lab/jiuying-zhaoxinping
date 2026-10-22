@@ -11,8 +11,9 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { writeFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = resolve(new URL('..', import.meta.url).pathname);
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const REFS = process.env.YING_REFS || resolve(ROOT, 'refs');
 const SRC = resolve(REFS, 'audio/望奎皮影_三请樊梨花_张淑荣关海英_BV1xN411b7br.mp3');
 const OUT_WAV = resolve(REFS, 'audio/r4c-song.wav');
